@@ -4,6 +4,7 @@ if (session_status() === PHP_SESSION_NONE) {
 }
 
 require_once __DIR__ . '/../config/database.php';
+/** @var PDO $pdo */
 
 header('Content-Type: application/json');
 

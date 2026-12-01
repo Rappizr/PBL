@@ -16,8 +16,11 @@ if (isset($_SESSION['user']) && !empty($_SESSION['user']['role'])) {
 require_once __DIR__ . '/../../config/database.php';
 require_once __DIR__ . '/../../config/mail.php';
 
+/** @var PDO $pdo */
+global $pdo;
+
 const PIN_PANJANG = 6;
-const RESET_BERLAKU_DETIK = 300; // 5 Menit (300 detik)
+const RESET_BERLAKU_DETIK = 300;
 
 // Token CSRF
 if (empty($_SESSION['csrf_reset'])) {
