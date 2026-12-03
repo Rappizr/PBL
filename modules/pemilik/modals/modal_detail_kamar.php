@@ -192,7 +192,7 @@ $ada_ktp      = ($ktp_url_awal !== '');
 
             <!-- Dokumen Foto KTP -->
             <div class="detail-form-group">
-                <label class="detail-label">Dokumen Identitas (KTP)</label>
+                <label class="detail-label">Dokumen Identitas (KTP - Maks. 2 MB)</label>
                 <div class="ktp-preview-box <?= $ada_ktp ? '' : 'ktp-empty-state'; ?>" id="btnPreviewKtpTrigger"
                      <?php if ($ada_ktp): ?>onclick="bukaPopupKtpDirect()"<?php endif; ?>>
                     <?php if ($ada_ktp): ?>
@@ -212,7 +212,7 @@ $ada_ktp      = ($ktp_url_awal !== '');
 
                 <label class="detail-ktp-upload-btn" for="detailFotoKtpInput">
                     <i class="fa-solid fa-camera"></i>
-                    <span id="detailKtpFileName"><?= $ada_ktp ? 'Ganti Foto KTP' : 'Unggah Foto KTP'; ?></span>
+                    <span id="detailKtpFileName"><?= $ada_ktp ? 'Ganti Foto KTP (Maks. 2 MB)' : 'Unggah Foto KTP (Maks. 2 MB)'; ?></span>
                     <input type="file" id="detailFotoKtpInput" name="foto_ktp_baru" accept="image/jpeg,image/png,image/webp" onchange="previewDetailKtp(this)">
                 </label>
             </div>
@@ -685,7 +685,7 @@ $ada_ktp      = ($ktp_url_awal !== '');
             if (lbTitle) lbTitle.textContent = kmr.nama || '';
 
             if (kmr.ktp_url) {
-                if (labelKtp) labelKtp.textContent = 'Ganti Foto KTP';
+                if (labelKtp) labelKtp.textContent = 'Ganti Foto KTP (Maks. 2 MB)';
                 if (triggerKtp) {
                     triggerKtp.classList.remove('ktp-empty-state');
                     triggerKtp.setAttribute('onclick', 'bukaPopupKtpDirect()');
@@ -696,7 +696,7 @@ $ada_ktp      = ($ktp_url_awal !== '');
                 }
                 if (lbBody) lbBody.innerHTML = `<img id="imgKtpFull" src="${escapeHtmlDetail(kmr.ktp_url)}" alt="Foto KTP Full" class="lightbox-img">`;
             } else {
-                if (labelKtp) labelKtp.textContent = 'Unggah Foto KTP';
+                if (labelKtp) labelKtp.textContent = 'Unggah Foto KTP (Maks. 2 MB)';
                 if (triggerKtp) {
                     triggerKtp.classList.add('ktp-empty-state');
                     triggerKtp.removeAttribute('onclick');
@@ -893,11 +893,19 @@ $ada_ktp      = ($ktp_url_awal !== '');
         const labelText  = document.getElementById('detailKtpFileName');
         const previewBox = document.getElementById('btnPreviewKtpTrigger');
         const lbBody     = document.getElementById('lightboxKtpBody');
+        const maxBytes   = 2 * 1024 * 1024; // 2 MB
 
         if (input.files && input.files[0]) {
             const file = input.files[0];
-            if (!file.type.startsWith('image/')) {
-                alert('File harus berupa gambar (JPG, PNG, atau WEBP).');
+            if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+                alert('Format Foto KTP harus berupa JPG, PNG, atau WEBP.');
+                input.value = '';
+                return;
+            }
+
+            if (file.size > maxBytes) {
+                const ukuranMb = (file.size / (1024 * 1024)).toFixed(2);
+                alert(`Ukuran Foto KTP (${ukuranMb} MB) melebihi batas maksimal 2 MB. Silakan pilih file yang lebih kecil.`);
                 input.value = '';
                 return;
             }
@@ -951,6 +959,13 @@ $ada_ktp      = ($ktp_url_awal !== '');
 
         if (formDetail) {
             formDetail.addEventListener('submit', function(e) {
+                const fileKtpDetail = document.getElementById('detailFotoKtpInput');
+                if (fileKtpDetail && fileKtpDetail.files && fileKtpDetail.files[0] && fileKtpDetail.files[0].size > 2 * 1024 * 1024) {
+                    alert('Ukuran Foto KTP melebihi batas maksimal 2 MB.');
+                    e.preventDefault();
+                    return;
+                }
+
                 if (detailIsKetuaKos && detailIsKetuaKos.value === '1') {
                     if (namaKetuaLama !== '' && idKetuaLama !== window.idPenghuniAktifDetail && !disetujuiTransfer) {
                         e.preventDefault();

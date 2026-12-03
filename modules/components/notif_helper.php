@@ -22,7 +22,7 @@ if (!function_exists('getSitemanSidebarNotif')) {
         $cacheKey = 'sidebar_notif_' . $role_user . '_' . $uid;
         $isGet    = (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET');
 
-        if ($isGet && isset($_SESSION[$cacheKey], $_SESSION[$cacheKey . '_ts']) && (time() - (int)$_SESSION[$cacheKey . '_ts']) < 5) {
+        if ($isGet && isset($_SESSION[$cacheKey], $_SESSION[$cacheKey . '_ts']) && (time() - (int)$_SESSION[$cacheKey . '_ts']) < 30) {
             return $_SESSION[$cacheKey];
         }
 
@@ -30,47 +30,61 @@ if (!function_exists('getSitemanSidebarNotif')) {
         $isKetuaInit   = $is_pj;
 
         try {
-            if ($isPemilikInit || $isKetuaInit) {
-                $initNotif['verifikasi'] = (int)$pdo->query("
-                    SELECT COUNT(*) FROM pembayaran
-                    WHERE LOWER(TRIM(COALESCE(status_verifikasi, 'pending'))) = 'pending'
-                ")->fetchColumn();
-
-                $initNotif['iuran'] = (int)$pdo->query("
-                    SELECT COUNT(*) FROM tagihan t
-                    JOIN penghuni_kamar pk ON pk.id = t.penghuni_kamar_id
-                    JOIN kamar k ON k.id = pk.kamar_id
-                    WHERE t.kategori_iuran_id IS NOT NULL
-                      AND LOWER(TRIM(COALESCE(k.status_kamar, 'kosong'))) = 'terisi'
-                      AND LOWER(TRIM(COALESCE(t.status_tagihan, 'belum_bayar'))) <> 'lunas'
-                ")->fetchColumn();
-            }
-
             if ($isPemilikInit) {
-                $initNotif['kamar'] = (int)$pdo->query("
-                    SELECT COUNT(DISTINCT k.id)
-                    FROM kamar k
-                    JOIN penghuni_kamar pk ON pk.kamar_id = k.id
-                    JOIN penghuni p ON p.id = pk.penghuni_id
-                    LEFT JOIN tagihan t ON t.penghuni_kamar_id = pk.id
-                      AND t.kategori_iuran_id IS NULL
-                      AND LOWER(TRIM(COALESCE(t.status_tagihan, 'belum_bayar'))) <> 'lunas'
-                    WHERE LOWER(TRIM(COALESCE(k.status_kamar, 'kosong'))) = 'terisi'
-                      AND (
-                          t.id IS NOT NULL
-                          OR LOWER(TRIM(COALESCE(p.status_akun, 'aktif'))) = 'freeze'
-                      )
-                ")->fetchColumn();
+                // 1 query gabungan untuk Pemilik (menggantikan 3 round-trip query ke Supabase)
+                $row = $pdo->query("
+                    SELECT
+                        (SELECT COUNT(*) FROM pembayaran WHERE LOWER(TRIM(COALESCE(status_verifikasi, 'pending'))) = 'pending') AS jml_verif,
+                        (SELECT COUNT(*) FROM tagihan t
+                         JOIN penghuni_kamar pk ON pk.id = t.penghuni_kamar_id
+                         JOIN kamar k ON k.id = pk.kamar_id
+                         WHERE t.kategori_iuran_id IS NOT NULL
+                           AND LOWER(TRIM(COALESCE(k.status_kamar, 'kosong'))) = 'terisi'
+                           AND LOWER(TRIM(COALESCE(t.status_tagihan, 'belum_bayar'))) <> 'lunas') AS jml_iuran,
+                        (SELECT COUNT(DISTINCT k.id)
+                         FROM kamar k
+                         JOIN penghuni_kamar pk ON pk.kamar_id = k.id
+                         JOIN penghuni p ON p.id = pk.penghuni_id
+                         LEFT JOIN tagihan t ON t.penghuni_kamar_id = pk.id
+                           AND t.kategori_iuran_id IS NULL
+                           AND LOWER(TRIM(COALESCE(t.status_tagihan, 'belum_bayar'))) <> 'lunas'
+                         WHERE LOWER(TRIM(COALESCE(k.status_kamar, 'kosong'))) = 'terisi'
+                           AND (t.id IS NOT NULL OR LOWER(TRIM(COALESCE(p.status_akun, 'aktif'))) = 'freeze')) AS jml_kamar
+                ")->fetch(PDO::FETCH_ASSOC);
+
+                if ($row) {
+                    $initNotif['verifikasi'] = (int)$row['jml_verif'];
+                    $initNotif['iuran']      = (int)$row['jml_iuran'];
+                    $initNotif['kamar']      = (int)$row['jml_kamar'];
+                }
             } elseif ($uid > 0) {
-                $stmtInitTag = $pdo->prepare("
+                $stmtTag = $pdo->prepare("
                     SELECT COUNT(*) FROM tagihan t
                     JOIN penghuni_kamar pk ON pk.id = t.penghuni_kamar_id
                     WHERE pk.penghuni_id = :pid
                       AND LOWER(TRIM(COALESCE(t.status_tagihan, 'belum_bayar'))) <> 'lunas'
                       AND t.tanggal_jatuh_tempo::date <= (CURRENT_DATE + INTERVAL '7 days')
                 ");
-                $stmtInitTag->execute([':pid' => $uid]);
-                $initNotif['tagihan'] = (int)$stmtInitTag->fetchColumn();
+                $stmtTag->execute([':pid' => $uid]);
+                $initNotif['tagihan'] = (int)$stmtTag->fetchColumn();
+
+                if ($isKetuaInit) {
+                    $rowKetua = $pdo->query("
+                        SELECT
+                            (SELECT COUNT(*) FROM pembayaran WHERE LOWER(TRIM(COALESCE(status_verifikasi, 'pending'))) = 'pending') AS jml_verif,
+                            (SELECT COUNT(*) FROM tagihan t
+                             JOIN penghuni_kamar pk ON pk.id = t.penghuni_kamar_id
+                             JOIN kamar k ON k.id = pk.kamar_id
+                             WHERE t.kategori_iuran_id IS NOT NULL
+                               AND LOWER(TRIM(COALESCE(k.status_kamar, 'kosong'))) = 'terisi'
+                               AND LOWER(TRIM(COALESCE(t.status_tagihan, 'belum_bayar'))) <> 'lunas') AS jml_iuran
+                    ")->fetch(PDO::FETCH_ASSOC);
+
+                    if ($rowKetua) {
+                        $initNotif['verifikasi'] = (int)$rowKetua['jml_verif'];
+                        $initNotif['iuran']      = (int)$rowKetua['jml_iuran'];
+                    }
+                }
             }
 
             $_SESSION[$cacheKey]         = $initNotif;

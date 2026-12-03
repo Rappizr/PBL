@@ -11,9 +11,9 @@ $nama_penghuni = $_SESSION['user']['nama'] ?? ($_SESSION['nama'] ?? 'Penghuni');
 $penghuniId    = (int)($_SESSION['user']['id'] ?? 0);
 $pk_id         = function_exists('resolvePenghuniKamarId') ? resolvePenghuniKamarId($pdo, $_SESSION['user'] ?? []) : (int)($_SESSION['user']['penghuni_kamar_id'] ?? 0);
 
-// Selalu evaluasi langsung dari DB (bypassCache = true) agar banner langsung hilang begitu tagihan lunas
-$evalSewa  = ($penghuniId > 0 && isset($pdo)) ? evaluasiStatusSewaPenghuni($pdo, $penghuniId, true) : null;
-$evalIuran = ($penghuniId > 0 && isset($pdo)) ? evaluasiStatusIuranPenghuni($pdo, $penghuniId) : null;
+// Gunakan cache session 120 detik (otomatis ter-reset via bersihkanCacheNotifSiteman() saat ada transaksi/verifikasi)
+$evalSewa  = ($penghuniId > 0 && isset($pdo)) ? evaluasiStatusSewaPenghuni($pdo, $penghuniId, false) : null;
+$evalIuran = ($penghuniId > 0 && isset($pdo)) ? evaluasiStatusIuranPenghuni($pdo, $penghuniId, false) : null;
 
 if ($evalSewa && (float)($evalSewa['total_tunggakan'] ?? 0) <= 0) {
     $evalSewa = null;
@@ -793,6 +793,13 @@ if (isset($_GET['invoice_id'])) {
     <div id="modalBayarTagihan" class="modal-overlay <?= $tagihan_dipilih ? 'active' : ''; ?>" onclick="tutupModalTagihanInstan(event)">
         <div class="modal-bayar-card" onclick="event.stopPropagation()">
             <h3 class="modal-bayar-title">Bayar / Cicil Tagihan</h3>
+
+            <!-- POP-UP ALERT ERROR INLINE (MIRIP MODAL TAMBAH PENGHUNI) -->
+            <div id="modalBayarAlertError" class="modal-ajax-error-box">
+                <i class="fa-solid fa-circle-exclamation modal-ajax-error-icon"></i>
+                <span id="modalBayarAlertText"></span>
+            </div>
+
             <div class="modal-ringkasan-box">
                 <div class="modal-ringkasan-top">
                     <span class="modal-ringkasan-jenis" id="bayarModalJenis"><?= htmlspecialchars($tagihan_dipilih['jenis'] ?? ''); ?></span>
@@ -802,7 +809,7 @@ if (isset($_GET['invoice_id'])) {
             </div>
 
             <form action="/?page=tagihan_riwayat" method="POST" enctype="multipart/form-data"
-                class="modal-form-upload-tagihan" onsubmit="handleKirimBuktiSubmit(event)">
+                class="modal-form-upload-tagihan" onsubmit="handleKirimBuktiSubmit(event)" novalidate>
                 <input type="hidden" name="tagihan_id" id="bayarModalTagihanId" value="<?= (int)($tagihan_dipilih['id'] ?? 0); ?>">
                 <input type="hidden" id="bayarModalMaxSisa" value="<?= (int)($tagihan_dipilih['nominal'] ?? 0); ?>">
                 <input type="hidden" id="bayarModalAdaRek" value="<?= $ada_rek_modal_init ? '1' : '0'; ?>">
@@ -838,9 +845,9 @@ if (isset($_GET['invoice_id'])) {
                     </div>
 
                     <div class="modal-upload-wrapper" id="wrapperUploadBuktiTransfer">
-                        <label class="modal-rekening-label">Upload Bukti Pembayaran</label>
+                        <label class="modal-rekening-label">Upload Bukti Pembayaran (Maks. 2 MB)</label>
                         <label class="modal-upload-box" id="dropAreaBukti">
-                            <input type="file" name="bukti_transfer" id="inputBuktiTransfer" accept="image/*" required
+                            <input type="file" name="bukti_transfer" id="inputBuktiTransfer" accept="image/jpeg,image/png,image/webp" required
                                 onchange="previewFotoBukti(this)">
 
                             <div id="placeholderBukti" class="placeholder-bukti-content">
@@ -850,7 +857,7 @@ if (isset($_GET['invoice_id'])) {
                                     <polyline points="7 9 12 4 17 9"></polyline>
                                     <line x1="12" y1="4" x2="12" y2="16"></line>
                                 </svg>
-                                <p class="modal-upload-text">Ketuk untuk pilih foto struk</p>
+                                <p class="modal-upload-text" id="textUploadBukti">Ketuk untuk pilih foto struk (Maks. 2 MB)</p>
                             </div>
 
                             <img id="imgPreviewBukti" src="#" alt="Preview Bukti" class="preview-bukti-img">
@@ -883,6 +890,8 @@ if (isset($_GET['invoice_id'])) {
 
     <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
     <script>
+    const MAX_UPLOAD_BYTES_BUKTI = 2 * 1024 * 1024; // 2 MB
+
     const PENGESAH_SEWA = <?= json_encode([
         'nama'    => $namaPemilikPengesah,
         'jabatan' => 'Pemilik Kos,'
@@ -891,6 +900,29 @@ if (isset($_GET['invoice_id'])) {
         'nama'    => $namaKetuaPengesah,
         'jabatan' => $jabatanKetuaPengesah
     ]); ?>;
+
+    function tampilkanErrorModalBayar(pesan, fokusEl = null) {
+        const alertBox  = document.getElementById('modalBayarAlertError');
+        const alertText = document.getElementById('modalBayarAlertText');
+        if (alertText && alertBox) {
+            alertText.textContent = pesan;
+            alertBox.classList.add('show-flex');
+            const modalCard = alertBox.closest('.modal-bayar-card');
+            if (modalCard) {
+                modalCard.scrollTo({ top: 0, behavior: 'smooth' });
+            }
+        }
+        if (fokusEl && typeof fokusEl.focus === 'function') {
+            fokusEl.focus();
+        }
+    }
+
+    function sembunyikanErrorModalBayar() {
+        const alertBox = document.getElementById('modalBayarAlertError');
+        if (alertBox) {
+            alertBox.classList.remove('show-flex');
+        }
+    }
 
     function escapeHtml(str) {
         return String(str ?? '')
@@ -950,6 +982,8 @@ if (isset($_GET['invoice_id'])) {
     function bukaModalBayarInstan(e, id, jenis, nominalFmt, batas, sisaAngka, rekTujuan, rekLabel, adaRek) {
         if (e) e.preventDefault();
 
+        sembunyikanErrorModalBayar();
+
         const maxVal = parseInt(sisaAngka || 0, 10);
         const rekTersedia = (adaRek === true || adaRek === 'true' || adaRek === 1 || adaRek === '1');
 
@@ -981,10 +1015,13 @@ if (isset($_GET['invoice_id'])) {
         const fileInput = document.getElementById('inputBuktiTransfer');
         if (fileInput) {
             fileInput.value = '';
-            previewFotoBukti(fileInput);
+            resetPreviewBukti();
         }
 
-        document.getElementById('modalBayarTagihan').classList.add('active');
+        const modalBayar = document.getElementById('modalBayarTagihan');
+        const cardBayar  = modalBayar ? modalBayar.querySelector('.modal-bayar-card') : null;
+        if (modalBayar) modalBayar.classList.add('active');
+        if (cardBayar) cardBayar.scrollTop = 0;
 
         const url = new URL(window.location.href);
         url.searchParams.set('bayar_id', id);
@@ -1120,6 +1157,7 @@ if (isset($_GET['invoice_id'])) {
     function tutupModalTagihanInstan(e) {
         if (e) e.preventDefault();
         document.querySelectorAll('.modal-overlay').forEach(m => m.classList.remove('active'));
+        sembunyikanErrorModalBayar();
         tutupModalNotifTransfer();
 
         const url = new URL(window.location.href);
@@ -1185,6 +1223,8 @@ if (isset($_GET['invoice_id'])) {
     }
 
     function toggleMetodeBayar(metode) {
+        sembunyikanErrorModalBayar();
+
         const blokTransfer   = document.getElementById('blokMetodeTransfer');
         const blokTunai      = document.getElementById('blokMetodeTunai');
         const wrapperUpload  = document.getElementById('wrapperUploadBuktiTransfer');
@@ -1218,12 +1258,45 @@ if (isset($_GET['invoice_id'])) {
         }
     }
 
+    function resetPreviewBukti() {
+        const preview     = document.getElementById('imgPreviewBukti');
+        const placeholder = document.getElementById('placeholderBukti');
+        const textUpload  = document.getElementById('textUploadBukti');
+        if (preview) {
+            preview.src = '#';
+            preview.style.display = 'none';
+        }
+        if (placeholder) {
+            placeholder.style.display = 'flex';
+        }
+        if (textUpload) {
+            textUpload.textContent = 'Ketuk untuk pilih foto struk (Maks. 2 MB)';
+        }
+    }
+
     function previewFotoBukti(input) {
-        const file = input.files[0];
-        const preview = document.getElementById('imgPreviewBukti');
+        const file        = input.files ? input.files[0] : null;
+        const preview     = document.getElementById('imgPreviewBukti');
         const placeholder = document.getElementById('placeholderBukti');
 
         if (file) {
+            if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+                input.value = '';
+                resetPreviewBukti();
+                tampilkanErrorModalBayar('Format foto bukti transfer harus berupa JPG, PNG, atau WEBP.');
+                return;
+            }
+
+            if (file.size > MAX_UPLOAD_BYTES_BUKTI) {
+                const ukuranMb = (file.size / (1024 * 1024)).toFixed(2);
+                input.value = '';
+                resetPreviewBukti();
+                tampilkanErrorModalBayar(`Ukuran foto bukti transfer (${ukuranMb} MB) melebihi batas maksimal 2 MB. Silakan pilih file yang lebih kecil.`);
+                return;
+            }
+
+            sembunyikanErrorModalBayar();
+
             const reader = new FileReader();
             reader.onload = function(e) {
                 preview.src = e.target.result;
@@ -1234,11 +1307,7 @@ if (isset($_GET['invoice_id'])) {
             };
             reader.readAsDataURL(file);
         } else {
-            preview.src = '#';
-            preview.style.display = 'none';
-            if (placeholder) {
-                placeholder.style.display = 'flex';
-            }
+            resetPreviewBukti();
         }
     }
 
@@ -1248,8 +1317,7 @@ if (isset($_GET['invoice_id'])) {
         const valNom = parseInt((inputNom ? inputNom.value.replace(/[^0-9]/g, '') : '0') || '0', 10);
 
         if (valNom < 1000 || (maxSisa > 0 && valNom > maxSisa)) {
-            alert('Masukkan nominal bayar antara Rp 1.000 hingga Rp ' + formatAngkaRibuan(maxSisa));
-            if (inputNom) inputNom.focus();
+            tampilkanErrorModalBayar('Masukkan nominal bayar antara Rp 1.000 hingga Rp ' + formatAngkaRibuan(maxSisa), inputNom);
             e.preventDefault();
             return;
         }
@@ -1266,17 +1334,25 @@ if (isset($_GET['invoice_id'])) {
         if (metode === 'transfer') {
             const rekTersedia = (document.getElementById('bayarModalAdaRek')?.value === '1');
             if (!rekTersedia) {
-                alert('Rekening tujuan transfer belum diatur. Silakan pilih metode Tunai atau hubungi pengurus kos.');
+                tampilkanErrorModalBayar('Rekening tujuan transfer belum diatur. Silakan pilih metode Tunai atau hubungi pengurus kos.');
                 e.preventDefault();
                 return;
             }
             const fileInput = document.getElementById('inputBuktiTransfer');
             if (!fileInput.files || fileInput.files.length === 0) {
-                alert('Silakan pilih foto struk pembayaran transfer terlebih dahulu.');
+                tampilkanErrorModalBayar('Foto bukti transfer wajib diunggah terlebih dahulu.');
+                e.preventDefault();
+                return;
+            }
+            if (fileInput.files[0].size > MAX_UPLOAD_BYTES_BUKTI) {
+                const ukuranMb = (fileInput.files[0].size / (1024 * 1024)).toFixed(2);
+                tampilkanErrorModalBayar(`Ukuran foto bukti transfer (${ukuranMb} MB) melebihi batas maksimal 2 MB.`);
                 e.preventDefault();
                 return;
             }
         }
+
+        sembunyikanErrorModalBayar();
 
         const btn = document.getElementById('btnSubmitBukti');
         if (btn) {

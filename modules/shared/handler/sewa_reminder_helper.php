@@ -38,7 +38,7 @@ if (!function_exists('evaluasiStatusSewaSemuaKamar')) {
         if (!$bypassCache
             && $isGetRequest
             && isset($_SESSION['cache_sewa_all'], $_SESSION['cache_sewa_all_ts'])
-            && (time() - (int)$_SESSION['cache_sewa_all_ts']) < 15
+            && (time() - (int)$_SESSION['cache_sewa_all_ts']) < 120
         ) {
             $memo = $_SESSION['cache_sewa_all'];
             return $memo;

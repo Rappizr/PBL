@@ -1,8 +1,8 @@
 <?php
 /**
-- HELPER PENGINGAT JATUH TEMPO IURAN, MASA TENGGANG (+7 HARI), & AUTO-FREEZE IURAN
-- Mendukung auto-rollover periode saat ganti bulan, akumulasi tunggakan lintas periode, cicilan, cache session 30 detik, dan prioritas pengajuan janji bayar.
-- Lokasi: modules/shared/handler/iuran_reminder_helper.php
+ * HELPER PENGINGAT JATUH TEMPO IURAN, MASA TENGGANG (+7 HARI), & AUTO-FREEZE IURAN
+ * Mendukung auto-rollover periode saat ganti bulan, akumulasi tunggakan lintas periode, cicilan, cache session 120 detik, dan prioritas pengajuan janji bayar.
+ * Lokasi: modules/shared/handler/iuran_reminder_helper.php
  */
 
 if (!function_exists('bersihkanCacheNotifSiteman')) {
@@ -154,12 +154,21 @@ if (!function_exists('sinkronTagihanIuranPeriodeAktif')) {
 }
 
 if (!function_exists('evaluasiStatusIuranSemuaKamar')) {
-    function evaluasiStatusIuranSemuaKamar(PDO $pdo): array
+    function evaluasiStatusIuranSemuaKamar(PDO $pdo, bool $bypassCache = false): array
     {
         static $memo = null;
         $isGetRequest = (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET');
 
-        if ($isGetRequest && $memo !== null) {
+        if (!$bypassCache && $isGetRequest && $memo !== null) {
+            return $memo;
+        }
+
+        if (!$bypassCache
+            && $isGetRequest
+            && isset($_SESSION['cache_iuran_all'], $_SESSION['cache_iuran_all_ts'])
+            && (time() - (int)$_SESSION['cache_iuran_all_ts']) < 120
+        ) {
+            $memo = $_SESSION['cache_iuran_all'];
             return $memo;
         }
 
@@ -181,14 +190,6 @@ if (!function_exists('evaluasiStatusIuranSemuaKamar')) {
 
             // Pastikan periode otomatis maju ke bulan berjalan jika sudah ganti bulan
             $ki = majukanPeriodeIuranOtomatisJikaGantiBulan($pdo, $ki);
-
-            if ($isGetRequest
-                && isset($_SESSION['cache_iuran_all'], $_SESSION['cache_iuran_all_ts'])
-                && (time() - (int)$_SESSION['cache_iuran_all_ts']) < 30
-            ) {
-                $memo = $_SESSION['cache_iuran_all'];
-                return $memo;
-            }
 
             sinkronTagihanIuranPeriodeAktif($pdo, $ki);
 
@@ -337,11 +338,11 @@ if (!function_exists('evaluasiStatusIuranSemuaKamar')) {
 }
 
 if (!function_exists('evaluasiStatusIuranPenghuni')) {
-    function evaluasiStatusIuranPenghuni(PDO $pdo, int $penghuniId): ?array
+    function evaluasiStatusIuranPenghuni(PDO $pdo, int $penghuniId, bool $bypassCache = false): ?array
     {
         if ($penghuniId <= 0) return null;
 
-        $semuaIuran = evaluasiStatusIuranSemuaKamar($pdo);
+        $semuaIuran = evaluasiStatusIuranSemuaKamar($pdo, $bypassCache);
         foreach ($semuaIuran as $item) {
             if ((int)$item['penghuni_id'] === $penghuniId) {
                 return $item;

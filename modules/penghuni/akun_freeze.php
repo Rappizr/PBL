@@ -177,7 +177,7 @@ $waUrlAwal = ($defaultJanji !== '')
             <?php endif; ?>
         </div>
 
-        <!-- Input Tanggal Rencana Bayar (Flatpickr - Konsisten Desktop & HP) -->
+        <!-- Input Tanggal Rencana Bayar -->
         <div class="freeze-date-group">
             <label for="inputTglJanjiFreeze" class="freeze-date-label">
                 Pilih Tanggal Rencana Pelunasan:

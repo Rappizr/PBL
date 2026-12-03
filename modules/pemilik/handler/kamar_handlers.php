@@ -150,8 +150,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['simpan_penghuni'])) {
 
     if (strlen($pin) !== 6) $responseError("PIN Akun harus 6 digit angka.");
 
-    if (empty($_FILES['foto_ktp']['name']) || ($_FILES['foto_ktp']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+    $maxBytesKtp = 2 * 1024 * 1024; // 2 MB
+    $uploadErr   = $_FILES['foto_ktp']['error'] ?? UPLOAD_ERR_NO_FILE;
+    if (empty($_FILES['foto_ktp']['name']) || $uploadErr !== UPLOAD_ERR_OK) {
+        if ($uploadErr === UPLOAD_ERR_INI_SIZE || $uploadErr === UPLOAD_ERR_FORM_SIZE) {
+            $responseError("Ukuran Foto KTP ditolak karena melebihi batas maksimal 2 MB.");
+        }
         $responseError("Foto KTP wajib diunggah!");
+    }
+
+    if (($_FILES['foto_ktp']['size'] ?? 0) > $maxBytesKtp) {
+        $responseError("Ukuran Foto KTP ditolak karena melebihi batas maksimal 2 MB.");
     }
 
     $ext_ktp = strtolower(pathinfo($_FILES['foto_ktp']['name'], PATHINFO_EXTENSION));
@@ -196,10 +205,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['simpan_penghuni'])) {
         $tgl_selesai = date('Y-m-d', strtotime("+{$durasi_nilai} months", strtotime($tgl_mulai)));
     }
 
-    // Upload langsung ke Supabase Storage bucket 'ktp'
+    // Upload langsung ke Supabase Storage bucket 'ktp' (ditolak jika > 2 MB)
     $nama_foto = uploadKeSupabase($_FILES['foto_ktp'], 'ktp');
     if ($nama_foto === false) {
-        $responseError("Gagal mengunggah Foto KTP ke penyimpanan cloud. Pastikan format gambar valid.");
+        $responseError("Gagal mengunggah Foto KTP. Pastikan format JPG/PNG/WEBP dan ukuran maksimal 2 MB.");
     }
 
     try {
@@ -334,6 +343,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['simpan_detail'])) {
     $oldKtpToDelete = '';
 
     try {
+        // Validasi Foto KTP Baru jika ada file yang dipilih atau melebihi batas 2 MB
+        $maxBytesKtpDetail = 2 * 1024 * 1024; // 2 MB
+        $errKtpDetail      = $_FILES['foto_ktp_baru']['error'] ?? UPLOAD_ERR_NO_FILE;
+        if ($errKtpDetail === UPLOAD_ERR_INI_SIZE || $errKtpDetail === UPLOAD_ERR_FORM_SIZE) {
+            throw new Exception("Ukuran Foto KTP baru ditolak karena melebihi batas maksimal 2 MB.");
+        }
+        if (!empty($_FILES['foto_ktp_baru']['name']) && $errKtpDetail === UPLOAD_ERR_OK) {
+            if (($_FILES['foto_ktp_baru']['size'] ?? 0) > $maxBytesKtpDetail) {
+                throw new Exception("Ukuran Foto KTP baru ditolak karena melebihi batas maksimal 2 MB.");
+            }
+            $extCheck = strtolower(pathinfo($_FILES['foto_ktp_baru']['name'], PATHINFO_EXTENSION));
+            if (!in_array($extCheck, ['jpg', 'jpeg', 'png', 'webp'], true)) {
+                throw new Exception("Format Foto KTP baru harus berupa JPG, PNG, atau WEBP.");
+            }
+        }
+
         $pdo->beginTransaction();
 
         $stmtCari = $pdo->prepare("
@@ -361,20 +386,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['simpan_detail'])) {
                 $stmtCopot->execute([':id' => $penghuni_id]);
             }
 
-            if (!empty($_FILES['foto_ktp_baru']['name']) && ($_FILES['foto_ktp_baru']['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK) {
-                $ext = strtolower(pathinfo($_FILES['foto_ktp_baru']['name'], PATHINFO_EXTENSION));
-                if (in_array($ext, ['jpg', 'jpeg', 'png', 'webp'], true)) {
-                    $uploadedName = uploadKeSupabase($_FILES['foto_ktp_baru'], 'ktp');
-                    if ($uploadedName !== false) {
-                        $nama_foto_baru = $uploadedName;
+            if (!empty($_FILES['foto_ktp_baru']['name']) && $errKtpDetail === UPLOAD_ERR_OK) {
+                $uploadedName = uploadKeSupabase($_FILES['foto_ktp_baru'], 'ktp');
+                if ($uploadedName === false) {
+                    throw new Exception("Gagal mengunggah Foto KTP baru. Pastikan ukuran maksimal 2 MB dan format valid.");
+                }
 
-                        $stmtOldKtp = $pdo->prepare("SELECT foto_ktp FROM penghuni WHERE id = :id LIMIT 1");
-                        $stmtOldKtp->execute([':id' => $penghuni_id]);
-                        $oldKtp = basename((string)$stmtOldKtp->fetchColumn());
-                        if ($oldKtp !== '' && $oldKtp !== 'ktp_default.jpg' && strtolower($oldKtp) !== 'null') {
-                            $oldKtpToDelete = $oldKtp;
-                        }
-                    }
+                $nama_foto_baru = $uploadedName;
+
+                $stmtOldKtp = $pdo->prepare("SELECT foto_ktp FROM penghuni WHERE id = :id LIMIT 1");
+                $stmtOldKtp->execute([':id' => $penghuni_id]);
+                $oldKtp = basename((string)$stmtOldKtp->fetchColumn());
+                if ($oldKtp !== '' && $oldKtp !== 'ktp_default.jpg' && strtolower($oldKtp) !== 'null') {
+                    $oldKtpToDelete = $oldKtp;
                 }
             }
 
@@ -485,7 +509,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['simpan_detail'])) {
         if ($nama_foto_baru !== null) {
             hapusDariSupabase('ktp', $nama_foto_baru);
         }
-        $error_simpan = "Gagal memperbarui data: " . $e->getMessage();
+        $_SESSION['error_simpan'] = "Gagal memperbarui data: " . $e->getMessage();
+        header("Location: /?page=" . urlencode($current_page));
+        exit;
     }
 }
 

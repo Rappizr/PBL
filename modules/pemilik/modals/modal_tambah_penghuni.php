@@ -15,7 +15,7 @@ $ketuaAktif          = $ketuaAktif ?? null;
             <span id="modalAlertText"></span>
         </div>
 
-<form action="?page=<?= htmlspecialchars($current_page) ?>" method="POST" enctype="multipart/form-data"
+        <form action="?page=<?= htmlspecialchars($current_page) ?>" method="POST" enctype="multipart/form-data"
             class="form-penghuni-custom" id="formTambahPenghuni" novalidate>
 
             <!-- Nama Lengkap -->
@@ -85,7 +85,7 @@ $ketuaAktif          = $ketuaAktif ?? null;
                 </select>
                 <?php if ($ketuaAktif): ?>
                 <small class="ketua-hint-muted">
-                    * Pergantian Ketua Kost dilakukan lewat menu edit detail penghuni.
+                    - Pergantian Ketua Kost dilakukan lewat menu edit detail penghuni.
                 </small>
                 <?php endif; ?>
             </div>
@@ -127,9 +127,9 @@ $ketuaAktif          = $ketuaAktif ?? null;
                 </div>
             </div>
 
-            <!-- Foto KTP (Wajib) -->
+            <!-- Foto KTP (Wajib, Maks 2 MB) -->
             <div class="field-group-custom">
-                <label class="label-custom" for="fotoKtpInput">Foto KTP (Wajib)</label>
+                <label class="label-custom" for="fotoKtpInput">Foto KTP (Wajib, Maks. 2 MB)</label>
                 <label class="upload-area-custom" id="uploadAreaKtp">
                     <input type="file" name="foto_ktp" id="fotoKtpInput" accept="image/jpeg,image/png,image/webp" required
                         onchange="previewUpload(this)">
@@ -137,7 +137,7 @@ $ketuaAktif          = $ketuaAktif ?? null;
                         <div class="upload-icon-circle">
                             <i class="fa-solid fa-arrow-up-from-bracket"></i>
                         </div>
-                        <p class="upload-text-custom" id="uploadStatusText">Ketuk untuk pilih foto KTP</p>
+                        <p class="upload-text-custom" id="uploadStatusText">Ketuk untuk pilih foto KTP (Maks. 2 MB)</p>
                     </div>
                     <img id="previewKtpImg" src="" alt="Preview KTP" class="preview-bukti-img">
                 </label>
@@ -154,6 +154,39 @@ $ketuaAktif          = $ketuaAktif ?? null;
 </div>
 
 <script>
+const MAX_UPLOAD_BYTES_KTP = 2 * 1024 * 1024; // 2 MB
+
+function tampilkanErrorModalPenghuni(pesan, fokusEl = null) {
+    const alertBox  = document.getElementById('modalAlertError');
+    const alertText = document.getElementById('modalAlertText');
+    if (alertText && alertBox) {
+        alertText.textContent = pesan;
+        alertBox.classList.add('show-flex');
+        const modalCard = alertBox.closest('.modal-card-penghuni-custom');
+        if (modalCard) {
+            modalCard.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+    }
+    if (fokusEl && typeof fokusEl.focus === 'function') {
+        fokusEl.focus();
+    }
+}
+
+function resetPreviewKtpTambah() {
+    const previewImg  = document.getElementById('previewKtpImg');
+    const placeholder = document.getElementById('placeholderKtpContent');
+    const uploadArea  = document.getElementById('uploadAreaKtp');
+    const statusText  = document.getElementById('uploadStatusText');
+
+    if (previewImg) {
+        previewImg.src = '';
+        previewImg.style.display = 'none';
+    }
+    if (placeholder) placeholder.style.display = 'flex';
+    if (uploadArea) uploadArea.classList.remove('has-preview');
+    if (statusText) statusText.textContent = 'Ketuk untuk pilih foto KTP (Maks. 2 MB)';
+}
+
 function hitungTanggalSelesaiDinamis() {
     const sel = document.getElementById('durasiSewaDinamis');
     if (!sel || sel.selectedIndex === -1) return;
@@ -187,14 +220,26 @@ function previewUpload(input) {
     const placeholder = document.getElementById('placeholderKtpContent');
     const previewImg  = document.getElementById('previewKtpImg');
     const uploadArea  = document.getElementById('uploadAreaKtp');
+    const alertBox    = document.getElementById('modalAlertError');
 
     if (input.files && input.files[0]) {
         const file = input.files[0];
-        if (!file.type.startsWith('image/')) {
-            alert('File harus berupa gambar (JPG, PNG, atau WEBP).');
+        if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
             input.value = '';
+            resetPreviewKtpTambah();
+            tampilkanErrorModalPenghuni('Format Foto KTP harus berupa JPG, PNG, atau WEBP.');
             return;
         }
+
+        if (file.size > MAX_UPLOAD_BYTES_KTP) {
+            const ukuranMb = (file.size / (1024 * 1024)).toFixed(2);
+            input.value = '';
+            resetPreviewKtpTambah();
+            tampilkanErrorModalPenghuni(`Ukuran Foto KTP (${ukuranMb} MB) melebihi batas maksimal 2 MB. Silakan pilih file yang lebih kecil.`);
+            return;
+        }
+
+        if (alertBox) alertBox.classList.remove('show-flex');
 
         const reader = new FileReader();
         reader.onload = function (e) {
@@ -207,46 +252,38 @@ function previewUpload(input) {
         };
         reader.readAsDataURL(file);
     } else {
-        if (previewImg) {
-            previewImg.src = '';
-            previewImg.style.display = 'none';
-        }
-        if (placeholder) placeholder.style.display = 'flex';
-        if (uploadArea) uploadArea.classList.remove('has-preview');
+        resetPreviewKtpTambah();
     }
 }
 
 document.addEventListener('DOMContentLoaded', function() {
-    const formTambah = document.getElementById('formTambahPenghuni');
-    const btnSimpan = document.getElementById('btnSimpanModal');
+    const formTambah    = document.getElementById('formTambahPenghuni');
+    const btnSimpan     = document.getElementById('btnSimpanModal');
     const btnSimpanText = document.getElementById('btnSimpanText');
-    const btnBatal = document.getElementById('btnBatalModal');
-    const alertBox = document.getElementById('modalAlertError');
-    const alertText = document.getElementById('modalAlertText');
+    const btnBatal      = document.getElementById('btnBatalModal');
+    const alertBox      = document.getElementById('modalAlertError');
 
     const namaInput = document.getElementById('namaLengkap');
-    const waInput = document.getElementById('nomorHp');
+    const waInput   = document.getElementById('nomorHp');
     const waliInput = document.getElementById('kontakWali');
-    const pinInput = document.getElementById('pinAkun');
+    const pinInput  = document.getElementById('pinAkun');
 
     hitungTanggalSelesaiDinamis();
 
-function tampilkanErrorModalPenghuni(pesan, fokusEl = null) {
-        if (alertText && alertBox) {
-            alertText.textContent = pesan;
-            alertBox.classList.add('show-flex');
-            const modalCard = alertBox.closest('.modal-card-penghuni-custom');
-            if (modalCard) {
-                modalCard.scrollTo({ top: 0, behavior: 'smooth' });
-            }
+    function resetTombolSimpan() {
+        if (btnSimpan) {
+            btnSimpan.disabled = false;
+            btnSimpan.classList.remove('kamar-btn-disabled');
         }
-        if (fokusEl && typeof fokusEl.focus === 'function') {
-            fokusEl.focus();
+        if (btnBatal) {
+            btnBatal.disabled = false;
+            btnBatal.classList.remove('kamar-btn-disabled');
         }
+        if (btnSimpanText) btnSimpanText.textContent = 'Simpan';
     }
 
     if (formTambah) {
-        formTambah.addEventListener('submit', function(e) {
+        formTambah.addEventListener('submit', async function(e) {
             e.preventDefault();
 
             const kamarEl    = document.getElementById('pilihKamar');
@@ -264,45 +301,21 @@ function tampilkanErrorModalPenghuni(pesan, fokusEl = null) {
             const skemaVal   = (skemaEl?.value || '').trim();
             const tglVal     = (tglMulaiEl?.value || '').trim();
 
-            if (!namaVal) {
-                tampilkanErrorModalPenghuni('Nama lengkap wajib diisi.', namaInput);
-                return;
-            }
-            if (!kamarVal) {
-                tampilkanErrorModalPenghuni('Nomor kamar wajib dipilih.', kamarEl);
-                return;
-            }
-            if (!waVal) {
-                tampilkanErrorModalPenghuni('No. HP / WhatsApp wajib diisi.', waInput);
-                return;
-            }
-            if (!/^08[0-9]{8,13}$/.test(waVal)) {
-                tampilkanErrorModalPenghuni('Nomor WA harus diawali 08 dan berjumlah 10–15 digit.', waInput);
-                return;
-            }
-            if (emailVal !== '' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailVal)) {
-                tampilkanErrorModalPenghuni('Format alamat email tidak valid.', emailEl);
-                return;
-            }
-            if (waliVal !== '' && !/^08[0-9]{8,13}$/.test(waliVal)) {
-                tampilkanErrorModalPenghuni('Nomor Kontak Wali harus diawali 08 dan berjumlah 10–15 digit.', waliInput);
-                return;
-            }
-            if (!/^[0-9]{6}$/.test(pinVal)) {
-                tampilkanErrorModalPenghuni('PIN Akun wajib diisi 6 digit angka.', pinInput);
-                return;
-            }
-            if (!skemaVal) {
-                tampilkanErrorModalPenghuni('Pilihan durasi sewa wajib dipilih.', skemaEl);
-                return;
-            }
-            if (!tglVal) {
-                tampilkanErrorModalPenghuni('Tanggal mulai sewa wajib diisi.', tglMulaiEl);
-                return;
-            }
+            if (!namaVal) return tampilkanErrorModalPenghuni('Nama lengkap wajib diisi.', namaInput);
+            if (!kamarVal) return tampilkanErrorModalPenghuni('Nomor kamar wajib dipilih.', kamarEl);
+            if (!waVal) return tampilkanErrorModalPenghuni('No. HP / WhatsApp wajib diisi.', waInput);
+            if (!/^08[0-9]{8,13}$/.test(waVal)) return tampilkanErrorModalPenghuni('Nomor WA harus diawali 08 dan berjumlah 10–15 digit.', waInput);
+            if (emailVal !== '' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailVal)) return tampilkanErrorModalPenghuni('Format alamat email tidak valid.', emailEl);
+            if (waliVal !== '' && !/^08[0-9]{8,13}$/.test(waliVal)) return tampilkanErrorModalPenghuni('Nomor Kontak Wali harus diawali 08 dan berjumlah 10–15 digit.', waliInput);
+            if (!/^[0-9]{6}$/.test(pinVal)) return tampilkanErrorModalPenghuni('PIN Akun wajib diisi 6 digit angka.', pinInput);
+            if (!skemaVal) return tampilkanErrorModalPenghuni('Pilihan durasi sewa wajib dipilih.', skemaEl);
+            if (!tglVal) return tampilkanErrorModalPenghuni('Tanggal mulai sewa wajib diisi.', tglMulaiEl);
             if (!fotoKtpEl || !fotoKtpEl.files || fotoKtpEl.files.length === 0) {
-                tampilkanErrorModalPenghuni('Foto KTP wajib diunggah terlebih dahulu.');
-                return;
+                return tampilkanErrorModalPenghuni('Foto KTP wajib diunggah terlebih dahulu.');
+            }
+            if (fotoKtpEl.files[0].size > MAX_UPLOAD_BYTES_KTP) {
+                const ukuranMb = (fotoKtpEl.files[0].size / (1024 * 1024)).toFixed(2);
+                return tampilkanErrorModalPenghuni(`Ukuran Foto KTP (${ukuranMb} MB) melebihi batas maksimal 2 MB.`);
             }
 
             if (alertBox) alertBox.classList.remove('show-flex');
@@ -322,40 +335,31 @@ function tampilkanErrorModalPenghuni(pesan, fokusEl = null) {
             const formData = new FormData(formTambah);
             formData.append('simpan_penghuni', '1');
 
-            fetch(formTambah.action, {
+            try {
+                const response = await fetch(formTambah.action, {
                     method: 'POST',
                     body: formData,
                     headers: { 'X-Requested-With': 'XMLHttpRequest' }
-                })
-                .then(response => response.json())
-                .then(data => {
-                    if (data.status === 'success') {
-                        window.location.href = '?page=<?= urlencode($current_page) ?>';
-                    } else {
-                        tampilkanErrorModalPenghuni(data.message || 'Terjadi kesalahan sistem.');
-                        if (btnSimpan) {
-                            btnSimpan.disabled = false;
-                            btnSimpan.classList.remove('kamar-btn-disabled');
-                        }
-                        if (btnBatal) {
-                            btnBatal.disabled = false;
-                            btnBatal.classList.remove('kamar-btn-disabled');
-                        }
-                        if (btnSimpanText) btnSimpanText.textContent = 'Simpan';
-                    }
-                })
-                .catch(() => {
-                    tampilkanErrorModalPenghuni('Gagal terhubung ke server. Silakan coba lagi.');
-                    if (btnSimpan) {
-                        btnSimpan.disabled = false;
-                        btnSimpan.classList.remove('kamar-btn-disabled');
-                    }
-                    if (btnBatal) {
-                        btnBatal.disabled = false;
-                        btnBatal.classList.remove('kamar-btn-disabled');
-                    }
-                    if (btnSimpanText) btnSimpanText.textContent = 'Simpan';
                 });
+
+                const rawText = await response.text();
+                let data;
+                try {
+                    data = JSON.parse(rawText);
+                } catch (parseErr) {
+                    throw new Error('Ukuran Foto KTP ditolak server (maksimal 2 MB) atau respons server tidak valid.');
+                }
+
+                if (data.status === 'success') {
+                    window.location.href = '?page=<?= urlencode($current_page) ?>';
+                } else {
+                    tampilkanErrorModalPenghuni(data.message || 'Terjadi kesalahan sistem.');
+                    resetTombolSimpan();
+                }
+            } catch (err) {
+                tampilkanErrorModalPenghuni(err.message || 'Gagal terhubung ke server. Silakan coba lagi.');
+                resetTombolSimpan();
+            }
         });
     }
 

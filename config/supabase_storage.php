@@ -129,7 +129,7 @@ function executeSupabaseRequest(string $method, string $endpoint, array $extraHe
 }
 
 /**
- * 1. Upload file langsung ke Private Bucket Supabase
+ * 1. Upload file langsung ke Private Bucket Supabase (Tolak jika ukuran > 2 MB, tanpa kompresi)
  * @param array<string, mixed> $file   Element dari $_FILES['nama_input']
  * @param string               $bucket Nama bucket ('bukti_tf' atau 'ktp')
  * @return string|false                Mengembalikan nama file untuk disimpan ke DB
@@ -142,6 +142,13 @@ function uploadKeSupabase(array $file, string $bucket): string|false {
 
     if (!isset($file['tmp_name']) || ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
         error_log('[SupabaseStorage] File upload error code: ' . ($file['error'] ?? -1));
+        return false;
+    }
+
+    $maxBytes = 2 * 1024 * 1024; // 2 MB
+    $fileSize = @filesize((string)$file['tmp_name']);
+    if ($fileSize === false || $fileSize > $maxBytes) {
+        error_log('[SupabaseStorage] File ditolak karena ukuran melebihi 2 MB (' . (int)$fileSize . ' bytes).');
         return false;
     }
 
@@ -168,9 +175,9 @@ function uploadKeSupabase(array $file, string $bucket): string|false {
 
     $ext      = $allowedMime[$mimeType];
     $namaFile = $bucket . '_' . time() . '_' . bin2hex(random_bytes(6)) . '.' . $ext;
-
     $endpoint = SUPABASE_URL . '/storage/v1/object/' . rawurlencode($bucket) . '/' . rawurlencode($namaFile);
-    $fileData = file_get_contents((string)$file['tmp_name']);
+
+    $fileData = @file_get_contents((string)$file['tmp_name']);
     if ($fileData === false) {
         return false;
     }

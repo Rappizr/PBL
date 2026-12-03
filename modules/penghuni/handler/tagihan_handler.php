@@ -432,8 +432,17 @@ function handleUploadBuktiBayar(PDO $pdo): array {
         }
 
         if ($metode_bayar === 'transfer') {
-            if (!isset($_FILES['bukti_transfer']) || ($_FILES['bukti_transfer']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+            $maxBytesBukti = 2 * 1024 * 1024; // 2 MB
+            $uploadErr     = $_FILES['bukti_transfer']['error'] ?? UPLOAD_ERR_NO_FILE;
+            if (!isset($_FILES['bukti_transfer']) || $uploadErr !== UPLOAD_ERR_OK) {
+                if ($uploadErr === UPLOAD_ERR_INI_SIZE || $uploadErr === UPLOAD_ERR_FORM_SIZE) {
+                    redirectTagihanRiwayat('', 'Ukuran foto bukti transfer ditolak karena melebihi batas maksimal 2 MB.');
+                }
                 redirectTagihanRiwayat('', 'Harap lampirkan file foto bukti transfer.');
+            }
+
+            if (($_FILES['bukti_transfer']['size'] ?? 0) > $maxBytesBukti) {
+                redirectTagihanRiwayat('', 'Ukuran foto bukti transfer ditolak karena melebihi batas maksimal 2 MB.');
             }
 
             $ext = strtolower(pathinfo($_FILES['bukti_transfer']['name'], PATHINFO_EXTENSION));
@@ -441,10 +450,10 @@ function handleUploadBuktiBayar(PDO $pdo): array {
                 redirectTagihanRiwayat('', 'Format foto bukti transfer harus JPG, PNG, atau WEBP.');
             }
 
-            // Unggah langsung ke Supabase Storage bucket 'bukti_tf'
+            // Unggah langsung ke Supabase Storage bucket 'bukti_tf' (ditolak jika > 2 MB)
             $uploadedBukti = uploadKeSupabase($_FILES['bukti_transfer'], 'bukti_tf');
             if ($uploadedBukti === false) {
-                redirectTagihanRiwayat('', 'Gagal mengunggah file foto bukti transfer ke penyimpanan cloud.');
+                redirectTagihanRiwayat('', 'Gagal mengunggah bukti transfer. Pastikan ukuran maksimal 2 MB dan format JPG/PNG/WEBP.');
             }
             $new_filename = $uploadedBukti;
         }

@@ -4,7 +4,12 @@ require_once __DIR__ . '/../../config/init.php';
 require_once __DIR__ . '/notif_helper.php';
 /** @var PDO $pdo */
 
-if (empty($GLOBALS['siteman_user_synced']) && isset($pdo) && ($pdo instanceof PDO) && !empty($_SESSION['user']['id'])) {
+$lastSyncUser = (int)($_SESSION['siteman_user_synced_ts'] ?? 0);
+if (empty($GLOBALS['siteman_user_synced'])
+    && isset($pdo) && ($pdo instanceof PDO)
+    && !empty($_SESSION['user']['id'])
+    && (time() - $lastSyncUser) >= 180
+) {
     $uid  = (int)$_SESSION['user']['id'];
     $role = $_SESSION['user']['role'] ?? 'penghuni';
 
@@ -33,7 +38,8 @@ if (empty($GLOBALS['siteman_user_synced']) && isset($pdo) && ($pdo instanceof PD
                 $_SESSION['user']['no_rekening']  = $isKetuaSync ? ($freshUser['no_rekening'] ?? null) : null;
             }
         }
-        $GLOBALS['siteman_user_synced'] = true;
+        $_SESSION['siteman_user_synced_ts'] = time();
+        $GLOBALS['siteman_user_synced']    = true;
     } catch (Exception $e) {}
 }
 
@@ -189,8 +195,10 @@ $initNotif = getSitemanSidebarNotif($pdo ?? null);
         if (e.key === 'Escape') tutupModalLogoutSidebar();
     });
 
-    // Real-Time Notification Polling (Sinkron Desktop Sidebar & Mobile Grid)
+    // Polling Notifikasi tiap 15 detik & hanya saat tab aktif
     window.refreshSidebarNotif = async function () {
+        if (document.hidden) return;
+
         function applyBadge(elIds, count) {
             const num = parseInt(count, 10) || 0;
             const nextText = num > 99 ? '99+' : String(num);
@@ -226,12 +234,9 @@ $initNotif = getSitemanSidebarNotif($pdo ?? null);
             applyBadge(['badge-sidebar-tagihan', 'badge-mobile-tagihan'], data.tagihan);
             applyBadge(['badge-sidebar-kamar', 'badge-mobile-kamar'], data.kamar);
             applyBadge(['badge-sidebar-iuran', 'badge-mobile-iuran'], data.iuran);
-        } catch (err) {
-            // Abaikan error jaringan sementara
-        }
+        } catch (err) {}
     };
 
-    // Sinkronisasi Active Menu & Indikator Loading Navigasi
     document.addEventListener('DOMContentLoaded', function () {
         const loader = document.getElementById('topNavLoader');
         const navLinks = document.querySelectorAll('.desktop-sidebar a[href^="/?page="]');
@@ -308,14 +313,8 @@ $initNotif = getSitemanSidebarNotif($pdo ?? null);
                     loader.style.width = '0%';
                 }, 200);
             }
-            window.refreshSidebarNotif();
         });
 
-        setInterval(window.refreshSidebarNotif, 2000);
-        document.addEventListener('visibilitychange', function () {
-            if (!document.hidden) {
-                window.refreshSidebarNotif();
-            }
-        });
+        setInterval(window.refreshSidebarNotif, 15000);
     });
 </script>

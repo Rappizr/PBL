@@ -6,20 +6,11 @@ require_once __DIR__ . '/database.php';
 if (!class_exists('PdoSessionHandler')) {
     class PdoSessionHandler implements SessionHandlerInterface {
         private PDO $pdo;
-        private static bool $tableChecked = false;
+        private string $lastData = '';
+        private int $lastWrite = 0;
 
         public function __construct(PDO $pdo) {
             $this->pdo = $pdo;
-            if (!self::$tableChecked) {
-                $this->pdo->exec("
-                    CREATE TABLE IF NOT EXISTS php_sessions (
-                        id VARCHAR(128) PRIMARY KEY,
-                        data TEXT NOT NULL,
-                        timestamp INTEGER NOT NULL
-                    )
-                ");
-                self::$tableChecked = true;
-            }
         }
 
         public function open(string $path, string $name): bool {
@@ -31,13 +22,32 @@ if (!class_exists('PdoSessionHandler')) {
         }
 
         public function read(string $id): string|false {
-            $stmt = $this->pdo->prepare("SELECT data FROM php_sessions WHERE id = :id LIMIT 1");
-            $stmt->execute([':id' => $id]);
-            $data = $stmt->fetchColumn();
-            return $data !== false ? (string)$data : '';
+            try {
+                $stmt = $this->pdo->prepare("SELECT data, timestamp FROM php_sessions WHERE id = :id LIMIT 1");
+                $stmt->execute([':id' => $id]);
+                $row = $stmt->fetch(PDO::FETCH_ASSOC);
+                if ($row) {
+                    $this->lastData  = (string)$row['data'];
+                    $this->lastWrite = (int)$row['timestamp'];
+                    return $this->lastData;
+                }
+            } catch (PDOException $e) {
+                $this->pdo->exec("
+                    CREATE TABLE IF NOT EXISTS php_sessions (
+                        id VARCHAR(128) PRIMARY KEY,
+                        data TEXT NOT NULL,
+                        timestamp INTEGER NOT NULL
+                    )
+                ");
+            }
+            return '';
         }
 
         public function write(string $id, string $data): bool {
+            // Skip write ke Supabase jika isi session identik & belum lewat 5 menit (pangkas beban polling)
+            if ($data === $this->lastData && (time() - $this->lastWrite) < 300) {
+                return true;
+            }
             $stmt = $this->pdo->prepare("
                 INSERT INTO php_sessions (id, data, timestamp)
                 VALUES (:id, :data, :ts)

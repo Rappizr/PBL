@@ -27,7 +27,7 @@ if (!$host || !$dbname || !$username) {
 }
 
 try {
-    $dsn = "pgsql:host={$host};port={$port};dbname={$dbname};sslmode=require";
+    $dsn = "pgsql:host={$host};port={$port};dbname={$dbname};sslmode=require;options='--timezone=Asia/Jakarta'";
     $pdo = new PDO(
         $dsn,
         $username,
@@ -36,16 +36,14 @@ try {
             PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
             PDO::ATTR_EMULATE_PREPARES   => true,
-            PDO::ATTR_PERSISTENT         => false,
-            PDO::ATTR_TIMEOUT            => 8,
+            PDO::ATTR_PERSISTENT         => true,
+            PDO::ATTR_TIMEOUT            => 5,
         ]
     );
 
     if ($pdo->inTransaction()) {
         $pdo->rollBack();
     }
-
-    $pdo->exec("SET TIME ZONE 'Asia/Jakarta'");
 } catch (PDOException $e) {
     error_log('[SITEMAN-KOS DB ERROR] ' . $e->getMessage());
     http_response_code(503);
