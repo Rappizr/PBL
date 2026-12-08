@@ -27,7 +27,7 @@ if (!$host || !$dbname || !$username) {
 }
 
 try {
-    $dsn = "pgsql:host={$host};port={$port};dbname={$dbname};sslmode=require;options='--timezone=Asia/Jakarta'";
+    $dsn = "pgsql:host={$host};port={$port};dbname={$dbname};sslmode=disable;options='--timezone=Asia/Jakarta'";
     $pdo = new PDO(
         $dsn,
         $username,

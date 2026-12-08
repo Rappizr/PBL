@@ -41,56 +41,62 @@ $kamar_terpilih      = null;
 
 if (isset($pdo) && $pdo instanceof PDO) {
     try {
-        $stmtSkema = $pdo->query("SELECT * FROM skema_sewa ORDER BY durasi_nilai ASC, id ASC");
+                $stmtSkema = $pdo->query("SELECT * FROM skema_sewa ORDER BY durasi_nilai ASC, id ASC");
         $list_skema = $stmtSkema ? $stmtSkema->fetchAll(PDO::FETCH_ASSOC) : [];
 
         $stmtKetua = $pdo->query("SELECT id, nama, nama_bank, no_rekening FROM penghuni WHERE is_ketua_kos = true LIMIT 1");
         $ketuaAktif = $stmtKetua ? ($stmtKetua->fetch(PDO::FETCH_ASSOC) ?: null) : null;
 
-        $sqlKamar = "
-            SELECT 
-                k.id AS kamar_id,
-                k.no_kamar,
-                LOWER(TRIM(COALESCE(k.status_kamar, 'kosong'))) AS status_kamar,
-                pk.id AS penghuni_kamar_id,
-                pk.tanggal_masuk,
-                pk.tanggal_selesai,
-                pk.skema_id,
-                s.nama_skema AS durasi_sewa,
-                p.id AS penghuni_id,
-                p.nama,
-                p.no_wa,
-                p.email,
-                p.kontak_wali,
-                p.foto_ktp,
-                p.pin,
-                p.is_ketua_kos,
-                p.nama_bank,
-                p.no_rekening,
-                LOWER(TRIM(COALESCE(p.status_akun, 'aktif'))) AS status_akun,
-                t_last.status_tagihan AS status_bayar,
-                t_last.tanggal_janji_bayar,
-                t_last.catatan_tunggakan
-            FROM kamar k
-            LEFT JOIN LATERAL (
-                SELECT * FROM penghuni_kamar 
-                WHERE kamar_id = k.id 
-                ORDER BY id DESC LIMIT 1
-            ) pk ON LOWER(TRIM(COALESCE(k.status_kamar, 'kosong'))) = 'terisi'
-            LEFT JOIN penghuni p ON p.id = pk.penghuni_id
-            LEFT JOIN skema_sewa s ON s.id = pk.skema_id
-            LEFT JOIN LATERAL (
-                SELECT status_tagihan, tanggal_janji_bayar, catatan_tunggakan
-                FROM tagihan
-                WHERE penghuni_kamar_id = pk.id
-                  AND kategori_iuran_id IS NULL
-                ORDER BY tanggal_jatuh_tempo DESC, id DESC
-                LIMIT 1
-            ) t_last ON true
-            ORDER BY NULLIF(regexp_replace(k.no_kamar, '\D', '', 'g'), '')::INTEGER ASC NULLS LAST, k.no_kamar ASC
-        ";
-
-        $rows = $pdo->query($sqlKamar)->fetchAll(PDO::FETCH_ASSOC);
+        // Menggunakan VIEW v_manajemen_kamar (lebih bersih & maintainable)
+        // Fallback ke query lama jika view belum dibuat di database
+        try {
+            $rows = $pdo->query("SELECT * FROM v_manajemen_kamar")->fetchAll(PDO::FETCH_ASSOC);
+        } catch (PDOException $eView) {
+            // Fallback query lama
+            $sqlKamar = "
+                SELECT 
+                    k.id AS kamar_id,
+                    k.no_kamar,
+                    LOWER(TRIM(COALESCE(k.status_kamar, 'kosong'))) AS status_kamar,
+                    pk.id AS penghuni_kamar_id,
+                    pk.tanggal_masuk,
+                    pk.tanggal_selesai,
+                    pk.skema_id,
+                    s.nama_skema AS durasi_sewa,
+                    p.id AS penghuni_id,
+                    p.nama,
+                    p.no_wa,
+                    p.email,
+                    p.kontak_wali,
+                    p.foto_ktp,
+                    p.pin,
+                    p.is_ketua_kos,
+                    p.nama_bank,
+                    p.no_rekening,
+                    LOWER(TRIM(COALESCE(p.status_akun, 'aktif'))) AS status_akun,
+                    t_last.status_tagihan AS status_bayar,
+                    t_last.tanggal_janji_bayar,
+                    t_last.catatan_tunggakan
+                FROM kamar k
+                LEFT JOIN LATERAL (
+                    SELECT * FROM penghuni_kamar 
+                    WHERE kamar_id = k.id 
+                    ORDER BY id DESC LIMIT 1
+                ) pk ON LOWER(TRIM(COALESCE(k.status_kamar, 'kosong'))) = 'terisi'
+                LEFT JOIN penghuni p ON p.id = pk.penghuni_id
+                LEFT JOIN skema_sewa s ON s.id = pk.skema_id
+                LEFT JOIN LATERAL (
+                    SELECT status_tagihan, tanggal_janji_bayar, catatan_tunggakan
+                    FROM tagihan
+                    WHERE penghuni_kamar_id = pk.id
+                      AND kategori_iuran_id IS NULL
+                    ORDER BY tanggal_jatuh_tempo DESC, id DESC
+                    LIMIT 1
+                ) t_last ON true
+                ORDER BY NULLIF(regexp_replace(k.no_kamar, '\D', '', 'g'), '')::INTEGER ASC NULLS LAST, k.no_kamar ASC
+            ";
+            $rows = $pdo->query($sqlKamar)->fetchAll(PDO::FETCH_ASSOC);
+        }
 
         // Kumpulkan seluruh nama file KTP lalu minta Signed URL dalam 1 batch ke Supabase
         $listFileKtp = [];

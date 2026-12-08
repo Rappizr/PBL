@@ -81,25 +81,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['hapus_skema_item'])) 
 }
 
 // 3. HANDLER: TAMBAH KAMAR
+// 3. HANDLER: TAMBAH KAMAR (menggunakan Stored Procedure sp_tambah_kamar)
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['simpan_kamar'])) {
     $no_kamar = preg_replace('/[^0-9]/', '', trim($_POST['no_kamar'] ?? ''));
 
     if ($no_kamar !== '') {
         try {
-            $stmtCek = $pdo->prepare("SELECT id FROM kamar WHERE LOWER(no_kamar) = LOWER(:no_kamar) LIMIT 1");
-            $stmtCek->execute([':no_kamar' => $no_kamar]);
+            // Panggil Stored Procedure
+            $stmt = $pdo->prepare("CALL sp_tambah_kamar(:no_kamar, 'kosong')");
+            $stmt->execute([':no_kamar' => $no_kamar]);
 
-            if ($stmtCek->fetch()) {
-                $_SESSION['error_simpan'] = "Nomor kamar {$no_kamar} sudah terdaftar!";
-            } else {
-                $stmt = $pdo->prepare("INSERT INTO kamar (no_kamar, status_kamar) VALUES (:no_kamar, 'kosong')");
-                $stmt->execute([':no_kamar' => $no_kamar]);
-                $_SESSION['pesan_sukses'] = "Kamar {$no_kamar} berhasil ditambahkan!";
+            // Optional: refresh materialized view okupansi
+            try {
+                $pdo->exec("CALL sp_refresh_okupansi()");
+            } catch (PDOException $eRefresh) {
+                // abaikan jika matview belum ada
             }
+
+            $_SESSION['pesan_sukses'] = "Kamar {$no_kamar} berhasil ditambahkan!";
             header("Location: /?page=" . urlencode($current_page));
             exit;
         } catch (PDOException $e) {
-            $_SESSION['error_simpan'] = "Gagal menambah kamar: " . $e->getMessage();
+            // Ambil pesan error dari RAISE EXCEPTION procedure
+            $msg = $e->getMessage();
+            if (stripos($msg, 'sudah terdaftar') !== false) {
+                $_SESSION['error_simpan'] = "Nomor kamar {$no_kamar} sudah terdaftar!";
+            } else {
+                $_SESSION['error_simpan'] = "Gagal menambah kamar: " . $msg;
+            }
             header("Location: /?page=" . urlencode($current_page));
             exit;
         }
@@ -688,47 +697,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['hapus_penghuni'])) {
     }
 }
 
-// 7. HANDLER: PINDAH KAMAR PENGHUNI
+// 7. HANDLER: PINDAH KAMAR PENGHUNI (menggunakan Stored Procedure sp_pindah_kamar)
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['proses_pindah_kamar'])) {
     $nomor_kamar_asal   = trim($_POST['nomor_kamar_asal'] ?? '');
     $nomor_kamar_tujuan = trim($_POST['nomor_kamar_tujuan'] ?? '');
 
     if ($nomor_kamar_asal !== '' && $nomor_kamar_tujuan !== '' && $nomor_kamar_asal !== $nomor_kamar_tujuan) {
         try {
-            $pdo->beginTransaction();
+            $stmt = $pdo->prepare("CALL sp_pindah_kamar(:asal, :tujuan)");
+            $stmt->execute([
+                ':asal'   => $nomor_kamar_asal,
+                ':tujuan' => $nomor_kamar_tujuan
+            ]);
 
-            $stmtAsal = $pdo->prepare("
-                SELECT k.id AS kamar_id, pk.id AS pk_id 
-                FROM kamar k
-                JOIN penghuni_kamar pk ON k.id = pk.kamar_id
-                WHERE k.no_kamar = :no
-                LIMIT 1
-            ");
-            $stmtAsal->execute([':no' => $nomor_kamar_asal]);
-            $asal = $stmtAsal->fetch(PDO::FETCH_ASSOC);
+            // Refresh matview okupansi (opsional)
+            try { $pdo->exec("CALL sp_refresh_okupansi()"); } catch (PDOException $e) {}
 
-            $stmtTujuan = $pdo->prepare("SELECT id FROM kamar WHERE no_kamar = :no AND status_kamar = 'kosong' LIMIT 1");
-            $stmtTujuan->execute([':no' => $nomor_kamar_tujuan]);
-            $tujuan = $stmtTujuan->fetch(PDO::FETCH_ASSOC);
-
-            if (!$asal) throw new Exception("Kamar asal tidak ditemukan atau tidak berpenghuni.");
-            if (!$tujuan) throw new Exception("Kamar tujuan tidak ditemukan atau sudah terisi.");
-
-            $pdo->prepare("UPDATE penghuni_kamar SET kamar_id = :kamar_baru WHERE id = :pk_id")
-                ->execute([':kamar_baru' => $tujuan['id'], ':pk_id' => $asal['pk_id']]);
-
-            $pdo->prepare("UPDATE kamar SET status_kamar = 'kosong' WHERE id = :id")->execute([':id' => $asal['kamar_id']]);
-            $pdo->prepare("UPDATE kamar SET status_kamar = 'terisi' WHERE id = :id")->execute([':id' => $tujuan['id']]);
-
-            $pdo->commit();
             if (function_exists('bersihkanCacheNotifSiteman')) {
                 bersihkanCacheNotifSiteman();
             }
             $_SESSION['pesan_sukses'] = "Penghuni berhasil dipindahkan ke Kamar {$nomor_kamar_tujuan}!";
             header("Location: /?page=" . urlencode($current_page));
             exit;
-        } catch (Exception $e) {
-            if ($pdo->inTransaction()) $pdo->rollBack();
+        } catch (PDOException $e) {
             $error_simpan = "Gagal memindahkan kamar: " . $e->getMessage();
         }
     } else {
@@ -736,34 +727,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['proses_pindah_kamar']
     }
 }
 
-// 8. HANDLER: HAPUS KAMAR
+// 8. HANDLER: HAPUS KAMAR (menggunakan Stored Procedure sp_hapus_kamar)
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['hapus_kamar'])) {
     $nomor_kamar = trim($_POST['nomor_kamar'] ?? '');
     try {
-        $pdo->beginTransaction();
-        $stmtCari = $pdo->prepare("SELECT id, status_kamar FROM kamar WHERE no_kamar = :no LIMIT 1 FOR UPDATE");
-        $stmtCari->execute([':no' => $nomor_kamar]);
-        $kamarRow = $stmtCari->fetch(PDO::FETCH_ASSOC);
+        $stmt = $pdo->prepare("CALL sp_hapus_kamar(:no)");
+        $stmt->execute([':no' => $nomor_kamar]);
 
-        if ($kamarRow) {
-            if (strtolower(trim($kamarRow['status_kamar'] ?? '')) === 'terisi') {
-                throw new Exception("Kamar {$nomor_kamar} masih berpenghuni. Keluarkan atau pindahkan penghuni terlebih dahulu.");
-            }
+        // Refresh matview okupansi (opsional)
+        try { $pdo->exec("CALL sp_refresh_okupansi()"); } catch (PDOException $e) {}
 
-            $kamar_id = (int)$kamarRow['id'];
-            $pdo->prepare("DELETE FROM penghuni_kamar WHERE kamar_id = :id")->execute([':id' => $kamar_id]);
-            $pdo->prepare("DELETE FROM kamar WHERE id = :id")->execute([':id' => $kamar_id]);
-
-            $pdo->commit();
-            if (function_exists('bersihkanCacheNotifSiteman')) {
-                bersihkanCacheNotifSiteman();
-            }
-            $_SESSION['pesan_sukses'] = "Kamar {$nomor_kamar} berhasil dihapus!";
-            header("Location: /?page=" . urlencode($current_page));
-            exit;
+        if (function_exists('bersihkanCacheNotifSiteman')) {
+            bersihkanCacheNotifSiteman();
         }
-    } catch (Exception $e) {
-        if ($pdo->inTransaction()) $pdo->rollBack();
+        $_SESSION['pesan_sukses'] = "Kamar {$nomor_kamar} berhasil dihapus!";
+        header("Location: /?page=" . urlencode($current_page));
+        exit;
+    } catch (PDOException $e) {
         $error_simpan = "Gagal menghapus kamar: " . $e->getMessage();
     }
 }

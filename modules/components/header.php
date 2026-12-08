@@ -18,7 +18,7 @@ if (empty($GLOBALS['siteman_user_synced']) && isset($pdo) && ($pdo instanceof PD
 
     try {
         if ($role === 'pemilik') {
-            $stmtSync = $pdo->prepare("SELECT nama, nama_bank, no_rekening FROM pemilik WHERE id = :id LIMIT 1");
+            $stmtSync = $pdo->prepare("SELECT nama, no_rekening FROM pemilik WHERE id = :id LIMIT 1");
             $stmtSync->execute([':id' => $uid]);
             $freshPem = $stmtSync->fetch(PDO::FETCH_ASSOC);
 
