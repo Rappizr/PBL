@@ -1,7 +1,7 @@
 @import url("https://fonts.googleapis.com/css2?family=Jockey+One&family=Inter:wght@400;500;600;700;800;900&display=swap");
 
 /* ==========================================================================
-   1. GLOBAL RESET & BASE
+1. GLOBAL RESET & BASE
    ========================================================================== */
 * {
   box-sizing: border-box;
@@ -428,10 +428,12 @@ a.kotak-kapsul-pemilik {
 }
 
 /* ==========================================================================
-   6. RESPONSIVE BREAKPOINT & SIDEBAR DESKTOP
+6. RESPONSIVE BREAKPOINT & SIDEBAR DESKTOP
    ========================================================================== */
 @media (max-width: 991px) {
-  body.dashboard-body {
+  body.dashboard-body,
+  body.verifikasi-body,
+  body.kamar-body {
     background-color: #f3ca81 !important;
     display: block !important;
     padding: 0 !important;
@@ -442,8 +444,13 @@ a.kotak-kapsul-pemilik {
   .mobile-container {
     width: 100% !important;
     max-width: 768px !important;
+    min-height: 100vh !important;
+    display: flex !important;
+    flex-direction: column !important;
+    justify-content: space-between !important;
     margin: 0 auto !important;
     padding: 24px 20px !important;
+    box-sizing: border-box !important;
     box-shadow: none !important;
   }
 
