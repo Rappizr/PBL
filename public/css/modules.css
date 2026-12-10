@@ -288,6 +288,36 @@ body.login-body {
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
 }
 
+.tagihan-info-row .badge-status-pill.pill-neutral {
+  background-color: #cbd5e1;
+  color: #475569;
+  font-weight: 800;
+}
+
+.tagihan-info-row .badge-status-pill.pill-belum {
+  background-color: #fce1b8;
+  color: #7c4103;
+  font-weight: 800;
+}
+
+.tagihan-info-row .badge-status-pill.pill-ditolak {
+  background-color: #fee2e2;
+  color: #dc2626;
+  font-weight: 800;
+}
+
+.tagihan-info-row .badge-status-pill.pill-lunas {
+  background-color: #8ce3b9;
+  color: #065f46;
+  font-weight: 800;
+}
+
+.tagihan-info-row .badge-status-pill.pill-pending {
+  background-color: #e0f2fe;
+  color: #0369a1;
+  font-weight: 800;
+}
+
 .tagihan-info-row .info-date {
   font-size: 11px;
   font-weight: 700;
