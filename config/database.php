@@ -20,6 +20,7 @@ $port     = getenv('DB_PORT') ?: ($_ENV['DB_PORT'] ?? '6543');
 $dbname   = getenv('DB_NAME') ?: ($_ENV['DB_NAME'] ?? 'postgres');
 $username = getenv('DB_USER') ?: ($_ENV['DB_USER'] ?? null);
 $password = getenv('DB_PASSWORD') ?: ($_ENV['DB_PASSWORD'] ?? (getenv('DB_PASS') ?: ($_ENV['DB_PASS'] ?? null)));
+$sslmode  = getenv('DB_SSLMODE') ?: ($_ENV['DB_SSLMODE'] ?? 'prefer');
 
 if (!$host || !$dbname || !$username) {
     http_response_code(500);
@@ -27,7 +28,7 @@ if (!$host || !$dbname || !$username) {
 }
 
 try {
-    $dsn = "pgsql:host={$host};port={$port};dbname={$dbname};sslmode=disable;options='--timezone=Asia/Jakarta'";
+    $dsn = "pgsql:host={$host};port={$port};dbname={$dbname};sslmode={$sslmode};options='--timezone=Asia/Jakarta'";
     $pdo = new PDO(
         $dsn,
         $username,
