@@ -71,7 +71,11 @@ if (!function_exists('getSitemanSidebarNotif')) {
                 if ($isKetuaInit) {
                     $rowKetua = $pdo->query("
                         SELECT
-                            (SELECT COUNT(*) FROM pembayaran WHERE LOWER(TRIM(COALESCE(status_verifikasi, 'pending'))) = 'pending') AS jml_verif,
+                            (SELECT COUNT(*)
+                             FROM pembayaran p
+                             JOIN tagihan t ON t.id = p.tagihan_id
+                             WHERE LOWER(TRIM(COALESCE(p.status_verifikasi, 'pending'))) = 'pending'
+                               AND t.kategori_iuran_id IS NOT NULL) AS jml_verif,
                             (SELECT COUNT(*) FROM tagihan t
                              JOIN penghuni_kamar pk ON pk.id = t.penghuni_kamar_id
                              JOIN kamar k ON k.id = pk.kamar_id

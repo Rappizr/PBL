@@ -38,12 +38,21 @@ $db = ($pdo instanceof PDO) ? $pdo : ($conn ?? null);
 
 try {
     if ($db instanceof PDO) {
-        // 1. Pemilik & Ketua Kos: Jumlah bukti pembayaran berstatus 'pending'
-        if ($isPemilik || $isKetua) {
+// 1. Pemilik (Sewa + Iuran) & Ketua Kos (Khusus Iuran)
+        if ($isPemilik) {
             $stmtVerif = $db->query("
                 SELECT COUNT(*)
                 FROM pembayaran
                 WHERE LOWER(TRIM(COALESCE(status_verifikasi, 'pending'))) = 'pending'
+            ");
+            $response['verifikasi'] = (int)$stmtVerif->fetchColumn();
+        } elseif ($isKetua) {
+            $stmtVerif = $db->query("
+                SELECT COUNT(*)
+                FROM pembayaran p
+                JOIN tagihan t ON t.id = p.tagihan_id
+                WHERE LOWER(TRIM(COALESCE(p.status_verifikasi, 'pending'))) = 'pending'
+                  AND t.kategori_iuran_id IS NOT NULL
             ");
             $response['verifikasi'] = (int)$stmtVerif->fetchColumn();
         }
