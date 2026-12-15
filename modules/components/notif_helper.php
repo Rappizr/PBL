@@ -31,7 +31,7 @@ if (!function_exists('getSitemanSidebarNotif')) {
 
         try {
             if ($isPemilikInit) {
-                // 1 query gabungan untuk Pemilik (menggantikan 3 round-trip query ke Supabase)
+                // 1 query gabungan untuk Pemilik (sinkron dengan aturan pengingat H-2, tenggang, & freeze)
                 $row = $pdo->query("
                     SELECT
                         (SELECT COUNT(*) FROM pembayaran WHERE LOWER(TRIM(COALESCE(status_verifikasi, 'pending'))) = 'pending') AS jml_verif,
@@ -49,7 +49,10 @@ if (!function_exists('getSitemanSidebarNotif')) {
                            AND t.kategori_iuran_id IS NULL
                            AND LOWER(TRIM(COALESCE(t.status_tagihan, 'belum_bayar'))) <> 'lunas'
                          WHERE LOWER(TRIM(COALESCE(k.status_kamar, 'kosong'))) = 'terisi'
-                           AND (t.id IS NOT NULL OR LOWER(TRIM(COALESCE(p.status_akun, 'aktif'))) = 'freeze')) AS jml_kamar
+                           AND (
+                               (t.id IS NOT NULL AND t.tanggal_jatuh_tempo::date <= (CURRENT_DATE + INTERVAL '2 days'))
+                               OR LOWER(TRIM(COALESCE(p.status_akun, 'aktif'))) = 'freeze'
+                           )) AS jml_kamar
                 ")->fetch(PDO::FETCH_ASSOC);
 
                 if ($row) {

@@ -1,7 +1,6 @@
 <?php
 require_once __DIR__ . '/handler/iuran_handler.php';
 
-// Filter default: Jika tidak sedang memfilter rentang tanggal, hanya tampilkan riwayat HARI INI
 if (!$is_filtered && !empty($daftar_transaksi)) {
     $hari_ini = date('Y-m-d');
     $daftar_transaksi = array_values(array_filter($daftar_transaksi, function ($tx) use ($hari_ini) {
@@ -9,15 +8,11 @@ if (!$is_filtered && !empty($daftar_transaksi)) {
     }));
 }
 
-// Susun peta data freeze iuran per penghuni_id untuk kebutuhan form ACC/Tolak di dalam accordion
 $map_freeze_iuran_pid = [];
 foreach ($daftar_freeze_iuran as $frzItem) {
     $map_freeze_iuran_pid[(int)$frzItem['penghuni_id']] = $frzItem;
 }
 
-// Pisahkan notifikasi menjadi 2 kelompok (seperti Manajemen Kamar):
-// 1) Akun Freeze (pink/merah) — diurutkan yang sudah mengajukan janji bayar (belum di-ACC) di paling atas
-// 2) Mendekati Jatuh Tempo / Masa Tenggang (kuning)
 $notif_iuran_freeze = array_values(array_filter($daftar_notif_iuran, fn($n) => ($n['fase'] ?? '') === 'freeze'));
 usort($notif_iuran_freeze, function ($a, $b) {
     $janjiA = !empty($a['tanggal_janji_bayar']) ? 0 : 1;
@@ -222,11 +217,14 @@ $notif_iuran_warn = array_values(array_filter($daftar_notif_iuran, fn($n) => ($n
                                 <?= htmlspecialchars($ni['pesan_ringkas']); ?> (<strong>Rp <?= number_format((float)$ni['total_tunggakan'], 0, ',', '.'); ?></strong>)
                             </p>
                             <div class="kamar-notif-mob-actions">
-                                <?php if (!empty($ni['wa_pengingat_url'])): ?>
-                                <a href="<?= htmlspecialchars($ni['wa_pengingat_url']); ?>" target="_blank" class="kamar-notif-btn-wa">
-                                    <i class="fa-brands fa-whatsapp"></i> Ingatkan WA
-                                </a>
-                                <?php endif; ?>
+<?php if (!empty($ni['wa_pengingat_url'])): ?>
+<a href="<?= htmlspecialchars($ni['wa_pengingat_url']); ?>"
+   target="_blank"
+   onclick="catatKlikWaIuran(<?= (int)$ni['penghuni_kamar_id']; ?>, this)"
+   class="kamar-notif-btn-wa">
+    <i class="fa-brands fa-whatsapp"></i> Ingatkan WA
+</a>
+<?php endif; ?>
                                 <a href="<?= urlIuran($current_page, ['filter' => 'belum_bayar', 'date_range' => $date_range]); ?>"
                                    onclick="filterTabPenghuni(event, 'belum_bayar')" class="kamar-notif-btn-kelola">
                                     Lihat Daftar
@@ -333,6 +331,7 @@ $notif_iuran_warn = array_values(array_filter($daftar_notif_iuran, fn($n) => ($n
                     <?php else: ?>
                     <?php foreach ($daftar_penghuni as $p): ?>
                     <div class="kelola-penghuni-card penghuni-filter-item"
+                         data-pk-id="<?= (int)$p['penghuni_kamar_id']; ?>"
                          data-lunas="<?= $p['is_lunas'] ? '1' : '0'; ?>"
                          data-verifikasi="<?= $p['is_verifikasi'] ? '1' : '0'; ?>"
                          data-belum-wajib="<?= !empty($p['belum_wajib']) ? '1' : '0'; ?>">
@@ -528,11 +527,14 @@ $notif_iuran_warn = array_values(array_filter($daftar_notif_iuran, fn($n) => ($n
                             </span>
                         </div>
                         <div class="kamar-notif-desk-actions">
-                            <?php if (!empty($ni['wa_pengingat_url'])): ?>
-                            <a href="<?= htmlspecialchars($ni['wa_pengingat_url']); ?>" target="_blank" class="kamar-notif-desk-wa">
-                                <i class="fa-brands fa-whatsapp"></i> Ingatkan WA
-                            </a>
-                            <?php endif; ?>
+<?php if (!empty($ni['wa_pengingat_url'])): ?>
+<a href="<?= htmlspecialchars($ni['wa_pengingat_url']); ?>"
+   target="_blank"
+   onclick="catatKlikWaIuran(<?= (int)$ni['penghuni_kamar_id']; ?>, this)"
+   class="kamar-notif-desk-wa">
+    <i class="fa-brands fa-whatsapp"></i> Ingatkan WA
+</a>
+<?php endif; ?>
                         </div>
                     </div>
                     <?php endforeach; ?>
@@ -620,6 +622,7 @@ $notif_iuran_warn = array_values(array_filter($daftar_notif_iuran, fn($n) => ($n
                 <?php else: ?>
                 <?php foreach ($daftar_penghuni as $p): ?>
                 <div class="desktop-penghuni-card penghuni-filter-item"
+                     data-pk-id="<?= (int)$p['penghuni_kamar_id']; ?>"
                      data-lunas="<?= $p['is_lunas'] ? '1' : '0'; ?>"
                      data-verifikasi="<?= $p['is_verifikasi'] ? '1' : '0'; ?>"
                      data-belum-wajib="<?= !empty($p['belum_wajib']) ? '1' : '0'; ?>">
@@ -933,21 +936,29 @@ $notif_iuran_warn = array_values(array_filter($daftar_notif_iuran, fn($n) => ($n
         });
     });
 
-    function catatKlikWaIuran(pkId, el) {
-        fetch('/?page=iuran&action=catat_reminder&pk_id=' + encodeURIComponent(pkId))
+function catatKlikWaIuran(pkId, el) {
+        const currentPage = <?= json_encode($current_page); ?>;
+        fetch('/?page=' + encodeURIComponent(currentPage) + '&action=catat_reminder&pk_id=' + encodeURIComponent(pkId), {
+            keepalive: true
+        })
             .then(function(res) { return res.json(); })
             .then(function(data) {
-                if (data && data.ok) {
-                    const parent = el.parentElement;
-                    let badge = parent.querySelector('.badge-reminder-sent');
+                if (!data || !data.ok) return;
+
+                document.querySelectorAll('.penghuni-filter-item[data-pk-id="' + pkId + '"]').forEach(function(card) {
+                    const actionWrap = card.querySelector('.iuran-penghuni-actions');
+                    const chatBtn = card.querySelector('.btn-chat-wa, .iuran-btn-chat-pill');
+                    if (!actionWrap || !chatBtn) return;
+
+                    let badge = actionWrap.querySelector('.badge-reminder-sent');
                     if (!badge) {
                         badge = document.createElement('span');
                         badge.className = 'badge-kamar-putih badge-reminder-sent';
-                        parent.insertBefore(badge, el);
+                        actionWrap.insertBefore(badge, chatBtn);
                     }
                     badge.innerHTML = '<i class="fa-solid fa-check-double"></i> Diingatkan ' + data.by + ' (' + data.jam + ')';
-                    el.innerHTML = '<i class="fa-brands fa-whatsapp"></i> Chat Ulang';
-                }
+                    chatBtn.innerHTML = '<i class="fa-brands fa-whatsapp"></i> Chat Ulang';
+                });
             })
             .catch(function() {});
     }

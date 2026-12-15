@@ -30,12 +30,18 @@ if (!function_exists('evaluasiStatusSewaSemuaKamar')) {
     {
         static $memo = null;
         $isGetRequest = (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET');
+        $forceBypass  = $bypassCache || isset($_GET['nocache']);
 
-        if (!$bypassCache && $isGetRequest && $memo !== null) {
+        if ($forceBypass) {
+            bersihkanCacheNotifSiteman();
+            $memo = null;
+        }
+
+        if (!$forceBypass && $isGetRequest && $memo !== null) {
             return $memo;
         }
 
-        if (!$bypassCache
+        if (!$forceBypass
             && $isGetRequest
             && isset($_SESSION['cache_sewa_all'], $_SESSION['cache_sewa_all_ts'])
             && (time() - (int)$_SESSION['cache_sewa_all_ts']) < 120
@@ -101,8 +107,8 @@ if (!function_exists('evaluasiStatusSewaSemuaKamar')) {
             $jatuhTempo     = $row['jatuh_tempo_tertua'];
             $janjiBayar     = $row['tanggal_janji_bayar'];
 
-            // Jika sudah tidak ada tunggakan sewa (sudah lunas), pastikan tidak ada notif & unfreeze otomatis
-            if ($jmlNunggak <= 0 || $totalTunggakan <= 0 || empty($jatuhTempo)) {
+            // Jika sudah tidak ada tagihan sewa yang belum lunas, pastikan tidak ada notif & unfreeze otomatis
+            if ($jmlNunggak <= 0 || empty($jatuhTempo)) {
                 if ($statusAkun === 'freeze' && $freezeReason === 'sewa') {
                     try {
                         $stmtUnfreeze->execute([':pid' => $penghuniId]);

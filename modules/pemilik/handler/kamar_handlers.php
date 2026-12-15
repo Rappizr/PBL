@@ -5,6 +5,18 @@ require_once __DIR__ . '/../../../config/supabase_storage.php';
 $current_page = $current_page ?? ($_GET['page'] ?? 'manajemen_kamar');
 $error_simpan = $error_simpan ?? '';
 
+// Helper internal untuk menyegarkan Materialized View okupansi & v_manajemen_kamar (jika bertipe matview)
+$refreshOkupansiView = function () use ($pdo) {
+    try {
+        $pdo->exec("CALL sp_refresh_okupansi()");
+    } catch (PDOException $e) {
+    }
+    try {
+        $pdo->exec("REFRESH MATERIALIZED VIEW v_manajemen_kamar");
+    } catch (PDOException $e) {
+    }
+};
+
 // 1. HANDLER: TAMBAH / UPDATE SKEMA SEWA DINAMIS
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['simpan_skema_baru'])) {
     $id_skema     = (int) ($_POST['id_skema'] ?? 0);
@@ -53,6 +65,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['simpan_skema_baru']))
                 $_SESSION['pesan_sukses'] = "Skema sewa '{$nama_skema}' berhasil ditambahkan!";
             }
 
+            $refreshOkupansiView();
             header("Location: /?page=" . urlencode($current_page) . "&modal=kelola_skema");
             exit;
         } catch (PDOException $e) {
@@ -80,29 +93,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['hapus_skema_item'])) 
     }
 }
 
-// 3. HANDLER: TAMBAH KAMAR
 // 3. HANDLER: TAMBAH KAMAR (menggunakan Stored Procedure sp_tambah_kamar)
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['simpan_kamar'])) {
     $no_kamar = preg_replace('/[^0-9]/', '', trim($_POST['no_kamar'] ?? ''));
 
     if ($no_kamar !== '') {
         try {
-            // Panggil Stored Procedure
             $stmt = $pdo->prepare("CALL sp_tambah_kamar(:no_kamar, 'kosong')");
             $stmt->execute([':no_kamar' => $no_kamar]);
 
-            // Optional: refresh materialized view okupansi
-            try {
-                $pdo->exec("CALL sp_refresh_okupansi()");
-            } catch (PDOException $eRefresh) {
-                // abaikan jika matview belum ada
-            }
+            $refreshOkupansiView();
 
             $_SESSION['pesan_sukses'] = "Kamar {$no_kamar} berhasil ditambahkan!";
             header("Location: /?page=" . urlencode($current_page));
             exit;
         } catch (PDOException $e) {
-            // Ambil pesan error dari RAISE EXCEPTION procedure
             $msg = $e->getMessage();
             if (stripos($msg, 'sudah terdaftar') !== false) {
                 $_SESSION['error_simpan'] = "Nomor kamar {$no_kamar} sudah terdaftar!";
@@ -178,7 +183,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['simpan_penghuni'])) {
     }
 
     if ($is_ketua_kos === 'true') {
-        $stmtCek = $pdo->query("SELECT nama FROM penghuni WHERE is_ketua_kos = true LIMIT 1");
+        $stmtCek = $pdo->query("SELECT nama FROM penghuni WHERE is_ketua_kos = true AND LOWER(TRIM(COALESCE(status_akun, 'aktif'))) IN ('aktif', 'freeze') LIMIT 1");
         $ketuaAda = $stmtCek ? $stmtCek->fetch(PDO::FETCH_ASSOC) : null;
         if ($ketuaAda) {
             $responseError("Gagal! Sudah ada Ketua Kost aktif ({$ketuaAda['nama']}). Pergantian Ketua Kost hanya bisa dilakukan melalui Edit Penghuni.");
@@ -188,7 +193,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['simpan_penghuni'])) {
     $email_val = ($email === '') ? null : strtolower($email);
 
     if ($email_val !== null) {
-        $stmtCekEmail = $pdo->prepare("SELECT id FROM penghuni WHERE LOWER(email) = LOWER(:email) LIMIT 1");
+        $stmtCekEmail = $pdo->prepare("SELECT id FROM penghuni WHERE LOWER(email) = LOWER(:email) AND LOWER(TRIM(COALESCE(status_akun, 'aktif'))) IN ('aktif', 'freeze') LIMIT 1");
         $stmtCekEmail->execute([':email' => $email_val]);
         if ($stmtCekEmail->fetch()) {
             $responseError("Email '{$email_val}' sudah terdaftar pada penghuni lain.");
@@ -298,6 +303,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['simpan_penghuni'])) {
         $pdo->prepare("UPDATE kamar SET status_kamar = 'terisi' WHERE id = :kamar_id")->execute([':kamar_id' => $kamar['id']]);
 
         $pdo->commit();
+        $refreshOkupansiView();
+
         if (function_exists('bersihkanCacheNotifSiteman')) {
             bersihkanCacheNotifSiteman();
         }
@@ -352,7 +359,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['simpan_detail'])) {
     $oldKtpToDelete = '';
 
     try {
-        // Validasi Foto KTP Baru jika ada file yang dipilih atau melebihi batas 2 MB
         $maxBytesKtpDetail = 2 * 1024 * 1024; // 2 MB
         $errKtpDetail      = $_FILES['foto_ktp_baru']['error'] ?? UPLOAD_ERR_NO_FILE;
         if ($errKtpDetail === UPLOAD_ERR_INI_SIZE || $errKtpDetail === UPLOAD_ERR_FORM_SIZE) {
@@ -374,7 +380,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['simpan_detail'])) {
             SELECT k.id AS kamar_id, pk.id AS penghuni_kamar_id, pk.penghuni_id
             FROM kamar k
             JOIN penghuni_kamar pk ON k.id = pk.kamar_id
+            JOIN penghuni p ON p.id = pk.penghuni_id
             WHERE k.no_kamar = :no
+              AND LOWER(TRIM(COALESCE(p.status_akun, 'aktif'))) IN ('aktif', 'freeze')
+            ORDER BY pk.id DESC
             LIMIT 1
         ");
         $stmtCari->execute([':no' => $nomor_kamar]);
@@ -501,6 +510,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['simpan_detail'])) {
         }
 
         $pdo->commit();
+        $refreshOkupansiView();
 
         // Hapus KTP lama di Supabase setelah transaksi berhasil
         if ($oldKtpToDelete !== '') {
@@ -568,6 +578,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['buka_freeze_penghuni'
             $stmtUnfreeze->execute([':id' => $penghuni_id]);
 
             $pdo->commit();
+            $refreshOkupansiView();
+
             if (function_exists('bersihkanCacheNotifSiteman')) {
                 bersihkanCacheNotifSiteman();
             }
@@ -628,7 +640,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['tolak_janji_bayar']))
     }
 }
 
-// 6. HANDLER: HAPUS PENGHUNI
+// 6. HANDLER: HAPUS PENGHUNI (Soft-Delete jika sudah ada riwayat transaksi agar Analisis Kas tetap utuh)
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['hapus_penghuni'])) {
     $nomor_kamar = trim($_POST['nomor_kamar'] ?? '');
     
@@ -642,6 +654,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['hapus_penghuni'])) {
                 JOIN penghuni_kamar pk ON k.id = pk.kamar_id
                 JOIN penghuni p ON p.id = pk.penghuni_id
                 WHERE k.no_kamar = :no
+                  AND LOWER(TRIM(COALESCE(p.status_akun, 'aktif'))) IN ('aktif', 'freeze')
+                ORDER BY pk.id DESC
                 LIMIT 1
             ");
             $stmtCari->execute([':no' => $nomor_kamar]);
@@ -654,32 +668,66 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['hapus_penghuni'])) {
                 $pk_id        = (int)$row['pk_id'];
                 $fotoKtpHapus = basename((string)($row['foto_ktp'] ?? ''));
 
-                $pdo->prepare("
-                    UPDATE buku_kas
-                    SET pembayaran_id = NULL
-                    WHERE pembayaran_id IN (
-                        SELECT p.id FROM pembayaran p
-                        JOIN tagihan t ON p.tagihan_id = t.id
+                // Cek apakah penghuni sudah pernah melakukan transaksi (pembayaran atau buku_kas)
+                $stmtCekTransaksi = $pdo->prepare("
+                    SELECT (
+                        SELECT COUNT(*)
+                        FROM pembayaran b
+                        JOIN tagihan t ON b.tagihan_id = t.id
+                        JOIN penghuni_kamar pk ON t.penghuni_kamar_id = pk.id
+                        WHERE pk.penghuni_id = :pid
+                    ) + (
+                        SELECT COUNT(*)
+                        FROM buku_kas bk
+                        WHERE bk.penghuni_id = :pid
+                    )
+                ");
+                $stmtCekTransaksi->execute([':pid' => $penghuni_id]);
+                $punyaTransaksi = ((int)$stmtCekTransaksi->fetchColumn() > 0);
+
+                if ($punyaTransaksi) {
+                    // SOFT-DELETE: Pertahankan data penghuni, tagihan lunas, & pembayaran agar pemasukan di Analisis Kas tidak hilang
+                    $pdo->prepare("
+                        UPDATE penghuni 
+                        SET status_akun = 'nonaktif',
+                            freeze_reason = NULL,
+                            is_ketua_kos = false
+                        WHERE id = :id
+                    ")->execute([':id' => $penghuni_id]);
+
+                    $pdo->prepare("
+                        UPDATE penghuni_kamar 
+                        SET tanggal_selesai = CURRENT_DATE 
+                        WHERE id = :pk_id
+                    ")->execute([':pk_id' => $pk_id]);
+
+                    // Hapus hanya tagihan aktif yang belum lunas & belum pernah dibayar sama sekali
+                    $pdo->prepare("
+                        DELETE FROM tagihan t
                         WHERE t.penghuni_kamar_id = :pk_id
-                    )
-                ")->execute([':pk_id' => $pk_id]);
+                          AND LOWER(TRIM(COALESCE(t.status_tagihan, 'belum_bayar'))) <> 'lunas'
+                          AND NOT EXISTS (SELECT 1 FROM pembayaran b WHERE b.tagihan_id = t.id)
+                    ")->execute([':pk_id' => $pk_id]);
 
-                $pdo->prepare("
-                    DELETE FROM pembayaran 
-                    WHERE tagihan_id IN (
-                        SELECT id FROM tagihan WHERE penghuni_kamar_id = :pk_id
-                    )
-                ")->execute([':pk_id' => $pk_id]);
+                    $pdo->prepare("UPDATE kamar SET status_kamar = 'kosong' WHERE id = :kamar_id")->execute([':kamar_id' => $kamar_id]);
 
-                $pdo->prepare("DELETE FROM tagihan WHERE penghuni_kamar_id = :pk_id")->execute([':pk_id' => $pk_id]);
-                $pdo->prepare("DELETE FROM penghuni_kamar WHERE id = :pk_id")->execute([':pk_id' => $pk_id]);
-                $pdo->prepare("DELETE FROM penghuni WHERE id = :id")->execute([':id' => $penghuni_id]);
-                $pdo->prepare("UPDATE kamar SET status_kamar = 'kosong' WHERE id = :kamar_id")->execute([':kamar_id' => $kamar_id]);
+                    // Jangan hapus foto KTP dari Supabase agar histori penghuni lama tetap valid
+                    $fotoKtpHapus = '';
 
-                $_SESSION['pesan_sukses'] = "Penghuni berhasil dikeluarkan dan data akunnya terhapus.";
+                    $_SESSION['pesan_sukses'] = "Penghuni berhasil dikeluarkan (riwayat transaksi & nominal pemasukan tetap tersimpan di Analisis Kas).";
+                } else {
+                    // HARD-DELETE: Aman dihapus penuh karena belum pernah ada transaksi sama sekali
+                    $pdo->prepare("DELETE FROM tagihan WHERE penghuni_kamar_id = :pk_id")->execute([':pk_id' => $pk_id]);
+                    $pdo->prepare("DELETE FROM penghuni_kamar WHERE id = :pk_id")->execute([':pk_id' => $pk_id]);
+                    $pdo->prepare("DELETE FROM penghuni WHERE id = :id")->execute([':id' => $penghuni_id]);
+                    $pdo->prepare("UPDATE kamar SET status_kamar = 'kosong' WHERE id = :kamar_id")->execute([':kamar_id' => $kamar_id]);
+
+                    $_SESSION['pesan_sukses'] = "Penghuni berhasil dikeluarkan dan data akunnya terhapus.";
+                }
             }
 
             $pdo->commit();
+            $refreshOkupansiView();
 
             if ($fotoKtpHapus !== '' && $fotoKtpHapus !== 'ktp_default.jpg' && strtolower($fotoKtpHapus) !== 'null') {
                 hapusDariSupabase('ktp', $fotoKtpHapus);
@@ -710,8 +758,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['proses_pindah_kamar']
                 ':tujuan' => $nomor_kamar_tujuan
             ]);
 
-            // Refresh matview okupansi (opsional)
-            try { $pdo->exec("CALL sp_refresh_okupansi()"); } catch (PDOException $e) {}
+            $refreshOkupansiView();
 
             if (function_exists('bersihkanCacheNotifSiteman')) {
                 bersihkanCacheNotifSiteman();
@@ -734,8 +781,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['hapus_kamar'])) {
         $stmt = $pdo->prepare("CALL sp_hapus_kamar(:no)");
         $stmt->execute([':no' => $nomor_kamar]);
 
-        // Refresh matview okupansi (opsional)
-        try { $pdo->exec("CALL sp_refresh_okupansi()"); } catch (PDOException $e) {}
+        $refreshOkupansiView();
 
         if (function_exists('bersihkanCacheNotifSiteman')) {
             bersihkanCacheNotifSiteman();

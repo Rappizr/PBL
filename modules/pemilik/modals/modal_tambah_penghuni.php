@@ -4,6 +4,10 @@ $current_page        = $current_page ?? ($_GET['page'] ?? 'manajemen_kamar');
 $list_skema          = $list_skema ?? [];
 $daftar_kamar_kosong = $daftar_kamar_kosong ?? [];
 $ketuaAktif          = $ketuaAktif ?? null;
+
+usort($daftar_kamar_kosong, function ($a, $b) {
+    return strnatcmp((string)($a['no_kamar'] ?? ''), (string)($b['no_kamar'] ?? ''));
+});
 ?>
 <div id="modalTambahPenghuni" class="modal-overlay <?= $modal_aktif === 'tambah_penghuni' ? 'active' : ''; ?>" onclick="tutupSemuaModalInstan(event)">
     <div class="modal-card-penghuni-custom modal-size-md" onclick="event.stopPropagation()">

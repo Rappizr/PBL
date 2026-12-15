@@ -232,10 +232,12 @@ if (isset($_GET['action']) && $_GET['action'] === 'catat_reminder') {
         exit;
     }
 
-    try {
+try {
         $stmtUpd = $pdo->prepare("
             UPDATE tagihan 
-            SET reminder_sent_by = :by, reminder_sent_at = NOW(), reminder_fase = :fase 
+            SET reminder_sent_by = :by,
+                reminder_sent_at = NOW(),
+                reminder_fase    = :fase 
             WHERE penghuni_kamar_id = :pk 
               AND kategori_iuran_id IS NOT NULL 
               AND LOWER(TRIM(COALESCE(status_tagihan, 'belum_bayar'))) <> 'lunas'
@@ -245,6 +247,8 @@ if (isset($_GET['action']) && $_GET['action'] === 'catat_reminder') {
             ':fase' => $fase_reminder_sekarang,
             ':pk'   => $pkId
         ]);
+
+        bersihkanCacheNotifSiteman();
 
         echo json_encode([
             'ok'   => true,

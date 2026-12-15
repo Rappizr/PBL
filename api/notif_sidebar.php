@@ -38,7 +38,7 @@ $db = ($pdo instanceof PDO) ? $pdo : ($conn ?? null);
 
 try {
     if ($db instanceof PDO) {
-// 1. Pemilik (Sewa + Iuran) & Ketua Kos (Khusus Iuran)
+        // 1. Pemilik (Sewa + Iuran) & Ketua Kos (Khusus Iuran)
         if ($isPemilik) {
             $stmtVerif = $db->query("
                 SELECT COUNT(*)
@@ -57,7 +57,7 @@ try {
             $response['verifikasi'] = (int)$stmtVerif->fetchColumn();
         }
 
-        // 2. Pemilik Kos: Jumlah kamar terisi yang tagihan sewanya belum lunas ATAU akunnya freeze
+        // 2. Pemilik Kos: Jumlah kamar terisi yang tagihan sewanya masuk H-2 / lewat jatuh tempo ATAU akunnya freeze
         if ($isPemilik) {
             $stmtKamar = $db->query("
                 SELECT COUNT(DISTINCT k.id)
@@ -69,7 +69,7 @@ try {
                   AND LOWER(TRIM(COALESCE(t.status_tagihan, 'belum_bayar'))) <> 'lunas'
                 WHERE LOWER(TRIM(COALESCE(k.status_kamar, 'kosong'))) = 'terisi'
                   AND (
-                      t.id IS NOT NULL
+                      (t.id IS NOT NULL AND t.tanggal_jatuh_tempo::date <= (CURRENT_DATE + INTERVAL '2 days'))
                       OR LOWER(TRIM(COALESCE(p.status_akun, 'aktif'))) = 'freeze'
                   )
             ");

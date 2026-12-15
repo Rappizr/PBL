@@ -50,7 +50,11 @@ if (isset($pdo) && $pdo instanceof PDO) {
         // Menggunakan VIEW v_manajemen_kamar (lebih bersih & maintainable)
         // Fallback ke query lama jika view belum dibuat di database
         try {
-            $rows = $pdo->query("SELECT * FROM v_manajemen_kamar")->fetchAll(PDO::FETCH_ASSOC);
+            $rows = $pdo->query("
+                SELECT * FROM v_manajemen_kamar
+                ORDER BY NULLIF(regexp_replace(no_kamar, '\D', '', 'g'), '')::INTEGER ASC NULLS LAST,
+                         no_kamar ASC
+            ")->fetchAll(PDO::FETCH_ASSOC);
         } catch (PDOException $eView) {
             // Fallback query lama
             $sqlKamar = "
