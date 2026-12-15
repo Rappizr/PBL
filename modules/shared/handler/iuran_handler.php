@@ -1,8 +1,8 @@
 <?php
 /**
-- HANDLER LOGIK & DATABASE KELOLA / MONITORING IURAN
-- Mendukung akumulasi tunggakan lintas periode (+) & pembayaran cicilan.
-- Lokasi: modules/shared/handler/iuran_handler.php
+ * HANDLER LOGIK & DATABASE KELOLA / MONITORING IURAN
+ * Mendukung akumulasi tunggakan lintas periode (+) & pembayaran cicilan.
+ * Lokasi: modules/shared/handler/iuran_handler.php
  */
 
 date_default_timezone_set('Asia/Jakarta');
@@ -203,8 +203,9 @@ if ($selisih_hari === 2) {
     $fase_reminder_sekarang = 'NORMAL';
 }
 
-// Evaluasi status seluruh kamar khusus Iuran
-$daftar_notif_iuran      = $can_manage ? evaluasiStatusIuranSemuaKamar($pdo) : [];
+// Evaluasi status seluruh kamar khusus Iuran (bypass cache otomatis jika ada ?nocache=1)
+$bypassCacheIuran        = isset($_GET['nocache']);
+$daftar_notif_iuran      = $can_manage ? evaluasiStatusIuranSemuaKamar($pdo, $bypassCacheIuran) : [];
 $jumlah_freeze_iuran     = 0;
 $jumlah_peringatan_iuran = 0;
 
@@ -232,7 +233,7 @@ if (isset($_GET['action']) && $_GET['action'] === 'catat_reminder') {
         exit;
     }
 
-try {
+    try {
         $stmtUpd = $pdo->prepare("
             UPDATE tagihan 
             SET reminder_sent_by = :by,
@@ -616,7 +617,7 @@ if ($can_manage) {
             LEFT JOIN (
                 SELECT tagihan_id, SUM(jumlah_bayar) AS total_diterima
                 FROM pembayaran
-                WHERE LOWER(TRIM(status_verifikasi)) = 'diterima'
+                WHERE LOWER(TRIM(status_verifikasi)) IN ('diterima', 'terverifikasi', 'lunas')
                 GROUP BY tagihan_id
             ) bayar_ok ON bayar_ok.tagihan_id = t.id
             LEFT JOIN (

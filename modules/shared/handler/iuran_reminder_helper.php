@@ -158,12 +158,18 @@ if (!function_exists('evaluasiStatusIuranSemuaKamar')) {
     {
         static $memo = null;
         $isGetRequest = (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET');
+        $forceBypass  = $bypassCache || isset($_GET['nocache']);
 
-        if (!$bypassCache && $isGetRequest && $memo !== null) {
+        if ($forceBypass) {
+            bersihkanCacheNotifSiteman();
+            $memo = null;
+        }
+
+        if (!$forceBypass && $isGetRequest && $memo !== null) {
             return $memo;
         }
 
-        if (!$bypassCache
+        if (!$forceBypass
             && $isGetRequest
             && isset($_SESSION['cache_iuran_all'], $_SESSION['cache_iuran_all_ts'])
             && (time() - (int)$_SESSION['cache_iuran_all_ts']) < 120

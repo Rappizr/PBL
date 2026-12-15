@@ -76,16 +76,27 @@ try {
             $response['kamar'] = (int)$stmtKamar->fetchColumn();
         }
 
-        // 3. Pemilik & Ketua Kos: Jumlah tagihan iuran bersama yang belum lunas
+        // 3. Pemilik & Ketua Kos: Jumlah penghuni yang tagihan iurannya masuk H-2 / tenggang ATAU freeze iuran
         if ($isPemilik || $isKetua) {
             $stmtIuran = $db->query("
-                SELECT COUNT(*)
+                SELECT COUNT(DISTINCT pk.id)
                 FROM tagihan t
                 JOIN penghuni_kamar pk ON pk.id = t.penghuni_kamar_id
+                JOIN penghuni p ON p.id = pk.penghuni_id
                 JOIN kamar k ON k.id = pk.kamar_id
                 WHERE t.kategori_iuran_id IS NOT NULL
                   AND LOWER(TRIM(COALESCE(k.status_kamar, 'kosong'))) = 'terisi'
                   AND LOWER(TRIM(COALESCE(t.status_tagihan, 'belum_bayar'))) <> 'lunas'
+                  AND (
+                      t.tanggal_jatuh_tempo::date <= (CURRENT_DATE + INTERVAL '2 days')
+                      OR (LOWER(TRIM(COALESCE(p.status_akun, 'aktif'))) = 'freeze'
+                          AND LOWER(TRIM(COALESCE(p.freeze_reason, ''))) = 'iuran')
+                  )
+                  AND NOT EXISTS (
+                      SELECT 1 FROM pembayaran b
+                      WHERE b.tagihan_id = t.id
+                        AND LOWER(TRIM(COALESCE(b.status_verifikasi, 'pending'))) = 'pending'
+                  )
             ");
             $response['iuran'] = (int)$stmtIuran->fetchColumn();
         }

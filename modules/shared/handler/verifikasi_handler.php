@@ -1,8 +1,8 @@
 <?php
 /**
-- HANDLER LOGIK & DATABASE VERIFIKASI PEMBAYARAN
-- Mendukung verifikasi pelunasan penuh maupun cicilan bertahap.
-- Lokasi: modules/shared/handler/verifikasi_handler.php
+ * HANDLER LOGIK & DATABASE VERIFIKASI PEMBAYARAN
+ * Mendukung verifikasi pelunasan penuh maupun cicilan bertahap (termasuk lintas periode iuran).
+ * Lokasi: modules/shared/handler/verifikasi_handler.php
  */
 
 require_once __DIR__ . '/../../../config/init.php';
@@ -10,6 +10,7 @@ require_once __DIR__ . '/../../../config/supabase_storage.php';
 /** @var PDO $pdo */
 
 require_once __DIR__ . '/sewa_reminder_helper.php';
+require_once __DIR__ . '/iuran_reminder_helper.php';
 
 $currentUser = $_SESSION['user'] ?? [];
 $is_pemilik  = ($currentUser['role'] ?? '') === 'pemilik';
@@ -34,6 +35,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['aksi_verifikasi'])) {
                     p.jumlah_bayar,
                     p.metode_bayar,
                     p.status_verifikasi,
+                    p.bukti_pembayaran,
                     t.id AS tagihan_id,
                     t.penghuni_kamar_id,
                     t.kategori_iuran_id,
@@ -62,6 +64,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['aksi_verifikasi'])) {
 
             $is_sewa       = empty($bayar['kategori_iuran_id']);
             $tagihan_id    = (int)$bayar['tagihan_id'];
+            $pk_id         = (int)($bayar['penghuni_kamar_id'] ?? 0);
             $jumlah_bayar  = (float)$bayar['jumlah_bayar'];
             $total_tagihan = (float)$bayar['total_tagihan'];
             $penghuni_id   = (int)($bayar['penghuni_id'] ?? 0);
@@ -77,7 +80,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['aksi_verifikasi'])) {
             }
 
             if ($aksi === 'terima') {
-                // 1. Update status pembayaran menjadi 'diterima'
+                // 1. Update status pembayaran utama menjadi 'diterima'
                 $stmtUpdBayar = $pdo->prepare("
                     UPDATE pembayaran 
                     SET status_verifikasi = 'diterima', 
@@ -86,51 +89,169 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['aksi_verifikasi'])) {
                 ");
                 $stmtUpdBayar->execute([':id' => $pembayaran_id]);
 
-                // 2. Hitung akumulasi pembayaran 'diterima' pada tagihan ini (untuk menentukan lunas vs sebagian)
-                $stmtTotalMasuk = $pdo->prepare("
-                    SELECT COALESCE(SUM(jumlah_bayar), 0)
-                    FROM pembayaran
-                    WHERE tagihan_id = :tid
-                      AND LOWER(TRIM(status_verifikasi)) = 'diterima'
-                ");
-                $stmtTotalMasuk->execute([':tid' => $tagihan_id]);
-                $totalDiterima    = (float)$stmtTotalMasuk->fetchColumn();
-                $sisaSetelahBayar = max(0, $total_tagihan - $totalDiterima);
-
-                // Jika sisa <= 0 atau pembayaran tunggal sudah >= target tagihan, pastikan status langsung 'lunas'
-                $statusBaru = ($sisaSetelahBayar <= 0 || $jumlah_bayar >= $total_tagihan) ? 'lunas' : 'sebagian';
-
-                $stmtUpdTagihan = $pdo->prepare("
-                    UPDATE tagihan 
-                    SET status_tagihan = :status_baru,
-                        reminder_sent_by = NULL,
-                        reminder_sent_at = NULL,
-                        reminder_fase = NULL
-                    WHERE id = :tagihan_id
-                ");
-                $stmtUpdTagihan->execute([
-                    ':status_baru' => $statusBaru,
-                    ':tagihan_id'  => $tagihan_id
-                ]);
-
-                // 2b. Jika tagihan sudah LUNAS, otomatis batalkan sisa pengajuan pending duplikat pada tagihan ini
-                if ($statusBaru === 'lunas') {
-                    $stmtTutupDuplikat = $pdo->prepare("
-                        UPDATE pembayaran
-                        SET status_verifikasi = 'ditolak',
-                            alasan_penolakan = 'Dibatalkan otomatis karena tagihan sudah lunas'
+                if ($is_sewa) {
+                    // Hitung akumulasi pembayaran 'diterima' pada tagihan sewa ini
+                    $stmtTotalMasuk = $pdo->prepare("
+                        SELECT COALESCE(SUM(jumlah_bayar), 0)
+                        FROM pembayaran
                         WHERE tagihan_id = :tid
-                          AND id != :pid
-                          AND LOWER(TRIM(status_verifikasi)) = 'pending'
+                          AND LOWER(TRIM(status_verifikasi)) IN ('diterima', 'terverifikasi', 'lunas')
                     ");
-                    $stmtTutupDuplikat->execute([
-                        ':tid' => $tagihan_id,
-                        ':pid' => $pembayaran_id
-                    ]);
-                }
+                    $stmtTotalMasuk->execute([':tid' => $tagihan_id]);
+                    $totalDiterima    = (float)$stmtTotalMasuk->fetchColumn();
+                    $sisaSetelahBayar = max(0, $total_tagihan - $totalDiterima);
 
-                // 3. Catat ke buku_kas HANYA JIKA IURAN BERSAMA
-                if (!$is_sewa) {
+                    $statusBaru = ($total_tagihan > 0 && $sisaSetelahBayar <= 0) ? 'lunas' : 'sebagian';
+
+                    $pdo->prepare("
+                        UPDATE tagihan 
+                        SET status_tagihan = :status_baru,
+                            reminder_sent_by = NULL,
+                            reminder_sent_at = NULL,
+                            reminder_fase = NULL
+                        WHERE id = :tagihan_id
+                    ")->execute([
+                        ':status_baru' => $statusBaru,
+                        ':tagihan_id'  => $tagihan_id
+                    ]);
+
+                    if ($statusBaru === 'lunas') {
+                        $pdo->prepare("
+                            UPDATE pembayaran
+                            SET status_verifikasi = 'ditolak',
+                                alasan_penolakan = 'Dibatalkan otomatis karena tagihan sudah lunas'
+                            WHERE tagihan_id = :tid
+                              AND id != :pid
+                              AND LOWER(TRIM(status_verifikasi)) = 'pending'
+                        ")->execute([
+                            ':tid' => $tagihan_id,
+                            ':pid' => $pembayaran_id
+                        ]);
+                    }
+                } else {
+                    // IURAN BERSAMA: Dukung cicilan bertahap & alokasi kelebihan bayar ke tunggakan periode berikutnya
+                    $stmtTagihanIuran = $pdo->prepare("
+                        SELECT
+                            t.id,
+                            COALESCE(ki.nominal, 0) AS nominal_periode,
+                            COALESCE((
+                                SELECT SUM(jumlah_bayar)
+                                FROM pembayaran
+                                WHERE tagihan_id = t.id
+                                  AND id != :pid_exclude
+                                  AND LOWER(TRIM(status_verifikasi)) IN ('diterima', 'terverifikasi', 'lunas')
+                            ), 0) AS sudah_masuk
+                        FROM tagihan t
+                        LEFT JOIN kategori_iuran ki ON ki.id = t.kategori_iuran_id
+                        WHERE t.penghuni_kamar_id = :pk_id
+                          AND t.kategori_iuran_id IS NOT NULL
+                          AND LOWER(TRIM(COALESCE(t.status_tagihan, 'belum_bayar'))) <> 'lunas'
+                        ORDER BY
+                            CASE WHEN t.id = :tid_prioritas THEN 0 ELSE 1 END ASC,
+                            t.tanggal_jatuh_tempo ASC,
+                            t.id ASC
+                    ");
+                    $stmtTagihanIuran->execute([
+                        ':pid_exclude'   => $pembayaran_id,
+                        ':pk_id'         => $pk_id,
+                        ':tid_prioritas' => $tagihan_id,
+                    ]);
+                    $listTagihanIuran = $stmtTagihanIuran->fetchAll(PDO::FETCH_ASSOC);
+
+                    $sisaDanaAlokasi = $jumlah_bayar;
+                    $adaAlokasiSplit = false;
+
+                    foreach ($listTagihanIuran as $idxT => $tRow) {
+                        if ($sisaDanaAlokasi <= 0) {
+                            break;
+                        }
+
+                        $tidItem     = (int)$tRow['id'];
+                        $nomItem     = (float)$tRow['nominal_periode'];
+                        $sudahItem   = (float)$tRow['sudah_masuk'];
+                        $kekurangan  = max(0, $nomItem - $sudahItem);
+
+                        if ($kekurangan <= 0) {
+                            continue;
+                        }
+
+                        // Jika ini tagihan terakhir di daftar, serap semua sisa dana yang ada
+                        $isLastItem  = ($idxT === count($listTagihanIuran) - 1);
+                        $alokasiItem = $isLastItem ? $sisaDanaAlokasi : min($sisaDanaAlokasi, $kekurangan);
+
+                        if ($tidItem === $tagihan_id) {
+                            if ($alokasiItem < $jumlah_bayar) {
+                                $pdo->prepare("UPDATE pembayaran SET jumlah_bayar = :jml WHERE id = :pid")
+                                    ->execute([':jml' => $alokasiItem, ':pid' => $pembayaran_id]);
+                                $adaAlokasiSplit = true;
+                            }
+                        } else {
+                            // Pecah sisa cicilan ke periode berikutnya agar total di Monitoring Iuran berkurang akurat
+                            $pdo->prepare("
+                                INSERT INTO pembayaran (tagihan_id, jumlah_bayar, metode_bayar, bukti_pembayaran, tanggal_bayar, status_verifikasi)
+                                VALUES (:tid, :jml, :metode, :bukti, NOW(), 'diterima')
+                            ")->execute([
+                                ':tid'    => $tidItem,
+                                ':jml'    => $alokasiItem,
+                                ':metode' => $bayar['metode_bayar'],
+                                ':bukti'  => $bayar['bukti_pembayaran'] ?? null,
+                            ]);
+                            $adaAlokasiSplit = true;
+                        }
+
+                        $sisaItemSetelah = max(0, $kekurangan - $alokasiItem);
+                        $stItemBaru      = ($nomItem > 0 && $sisaItemSetelah <= 0) ? 'lunas' : 'sebagian';
+
+                        $pdo->prepare("
+                            UPDATE tagihan
+                            SET status_tagihan = :st,
+                                reminder_sent_by = NULL,
+                                reminder_sent_at = NULL,
+                                reminder_fase = NULL
+                            WHERE id = :tid
+                        ")->execute([
+                            ':st'  => $stItemBaru,
+                            ':tid' => $tidItem,
+                        ]);
+
+                        if ($stItemBaru === 'lunas') {
+                            $pdo->prepare("
+                                UPDATE pembayaran
+                                SET status_verifikasi = 'ditolak',
+                                    alasan_penolakan = 'Dibatalkan otomatis karena tagihan sudah lunas'
+                                WHERE tagihan_id = :tid
+                                  AND id != :pid
+                                  AND LOWER(TRIM(status_verifikasi)) = 'pending'
+                            ")->execute([
+                                ':tid' => $tidItem,
+                                ':pid' => $pembayaran_id,
+                            ]);
+                        }
+
+                        $sisaDanaAlokasi -= $alokasiItem;
+                    }
+
+                    // Hitung total keseluruhan sisa tagihan iuran penghuni setelah pembayaran ini diterima
+                    $stmtTotalSisaIuran = $pdo->prepare("
+                        SELECT COALESCE(SUM(
+                            GREATEST(0, COALESCE(ki.nominal, 0) - COALESCE((
+                                SELECT SUM(jumlah_bayar)
+                                FROM pembayaran
+                                WHERE tagihan_id = t.id
+                                  AND LOWER(TRIM(status_verifikasi)) IN ('diterima', 'terverifikasi', 'lunas')
+                            ), 0))
+                        ), 0)
+                        FROM tagihan t
+                        LEFT JOIN kategori_iuran ki ON ki.id = t.kategori_iuran_id
+                        WHERE t.penghuni_kamar_id = :pk_id
+                          AND t.kategori_iuran_id IS NOT NULL
+                          AND LOWER(TRIM(COALESCE(t.status_tagihan, 'belum_bayar'))) <> 'lunas'
+                    ");
+                    $stmtTotalSisaIuran->execute([':pk_id' => $pk_id]);
+                    $sisaSetelahBayar = (float)$stmtTotalSisaIuran->fetchColumn();
+                    $statusBaru       = ($sisaSetelahBayar <= 0) ? 'lunas' : 'sebagian';
+
+                    // Catat ke buku_kas Iuran Bersama (sebesar total jumlah_bayar asli yang ditransfer)
                     $stmtCekKas = $pdo->prepare("SELECT id FROM buku_kas WHERE pembayaran_id = :pid LIMIT 1");
                     $stmtCekKas->execute([':pid' => $pembayaran_id]);
                     $sudahAdaKas = $stmtCekKas->fetchColumn();
@@ -234,7 +355,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['aksi_verifikasi'])) {
                 $stmtCekCicil = $pdo->prepare("
                     SELECT COALESCE(SUM(jumlah_bayar), 0)
                     FROM pembayaran
-                    WHERE tagihan_id = :tid AND LOWER(TRIM(status_verifikasi)) = 'diterima'
+                    WHERE tagihan_id = :tid AND LOWER(TRIM(status_verifikasi)) IN ('diterima', 'terverifikasi', 'lunas')
                 ");
                 $stmtCekCicil->execute([':tid' => $tagihan_id]);
                 $sudahAdaCicilan = ((float)$stmtCekCicil->fetchColumn() > 0);

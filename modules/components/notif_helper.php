@@ -35,12 +35,24 @@ if (!function_exists('getSitemanSidebarNotif')) {
                 $row = $pdo->query("
                     SELECT
                         (SELECT COUNT(*) FROM pembayaran WHERE LOWER(TRIM(COALESCE(status_verifikasi, 'pending'))) = 'pending') AS jml_verif,
-                        (SELECT COUNT(*) FROM tagihan t
+                        (SELECT COUNT(DISTINCT pk.id)
+                         FROM tagihan t
                          JOIN penghuni_kamar pk ON pk.id = t.penghuni_kamar_id
+                         JOIN penghuni p ON p.id = pk.penghuni_id
                          JOIN kamar k ON k.id = pk.kamar_id
                          WHERE t.kategori_iuran_id IS NOT NULL
                            AND LOWER(TRIM(COALESCE(k.status_kamar, 'kosong'))) = 'terisi'
-                           AND LOWER(TRIM(COALESCE(t.status_tagihan, 'belum_bayar'))) <> 'lunas') AS jml_iuran,
+                           AND LOWER(TRIM(COALESCE(t.status_tagihan, 'belum_bayar'))) <> 'lunas'
+                           AND (
+                               t.tanggal_jatuh_tempo::date <= (CURRENT_DATE + INTERVAL '2 days')
+                               OR (LOWER(TRIM(COALESCE(p.status_akun, 'aktif'))) = 'freeze'
+                                   AND LOWER(TRIM(COALESCE(p.freeze_reason, ''))) = 'iuran')
+                           )
+                           AND NOT EXISTS (
+                               SELECT 1 FROM pembayaran b
+                               WHERE b.tagihan_id = t.id
+                                 AND LOWER(TRIM(COALESCE(b.status_verifikasi, 'pending'))) = 'pending'
+                           )) AS jml_iuran,
                         (SELECT COUNT(DISTINCT k.id)
                          FROM kamar k
                          JOIN penghuni_kamar pk ON pk.kamar_id = k.id
@@ -79,12 +91,24 @@ if (!function_exists('getSitemanSidebarNotif')) {
                              JOIN tagihan t ON t.id = p.tagihan_id
                              WHERE LOWER(TRIM(COALESCE(p.status_verifikasi, 'pending'))) = 'pending'
                                AND t.kategori_iuran_id IS NOT NULL) AS jml_verif,
-                            (SELECT COUNT(*) FROM tagihan t
+                            (SELECT COUNT(DISTINCT pk.id)
+                             FROM tagihan t
                              JOIN penghuni_kamar pk ON pk.id = t.penghuni_kamar_id
+                             JOIN penghuni p ON p.id = pk.penghuni_id
                              JOIN kamar k ON k.id = pk.kamar_id
                              WHERE t.kategori_iuran_id IS NOT NULL
                                AND LOWER(TRIM(COALESCE(k.status_kamar, 'kosong'))) = 'terisi'
-                               AND LOWER(TRIM(COALESCE(t.status_tagihan, 'belum_bayar'))) <> 'lunas') AS jml_iuran
+                               AND LOWER(TRIM(COALESCE(t.status_tagihan, 'belum_bayar'))) <> 'lunas'
+                               AND (
+                                   t.tanggal_jatuh_tempo::date <= (CURRENT_DATE + INTERVAL '2 days')
+                                   OR (LOWER(TRIM(COALESCE(p.status_akun, 'aktif'))) = 'freeze'
+                                       AND LOWER(TRIM(COALESCE(p.freeze_reason, ''))) = 'iuran')
+                               )
+                               AND NOT EXISTS (
+                                   SELECT 1 FROM pembayaran b
+                                   WHERE b.tagihan_id = t.id
+                                     AND LOWER(TRIM(COALESCE(b.status_verifikasi, 'pending'))) = 'pending'
+                               )) AS jml_iuran
                     ")->fetch(PDO::FETCH_ASSOC);
 
                     if ($rowKetua) {
