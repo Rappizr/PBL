@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/handler/iuran_handler.php';
 
+// Filter riwayat transaksi hanya untuk hari ini jika user belum memilih rentang tanggal
 if (!$is_filtered && !empty($daftar_transaksi)) {
     $hari_ini = date('Y-m-d');
     $daftar_transaksi = array_values(array_filter($daftar_transaksi, function ($tx) use ($hari_ini) {
@@ -8,11 +9,13 @@ if (!$is_filtered && !empty($daftar_transaksi)) {
     }));
 }
 
+// Pemetaan data akun freeze berdasarkan penghuni_id untuk mempermudah lookup di tampilan
 $map_freeze_iuran_pid = [];
 foreach ($daftar_freeze_iuran as $frzItem) {
     $map_freeze_iuran_pid[(int)$frzItem['penghuni_id']] = $frzItem;
 }
 
+// Pisahkan notifikasi akun freeze dan urutkan (prioritas: yang sudah ajukan janji bayar di atas, lalu urutan nomor kamar)
 $notif_iuran_freeze = array_values(array_filter($daftar_notif_iuran, fn($n) => ($n['fase'] ?? '') === 'freeze'));
 usort($notif_iuran_freeze, function ($a, $b) {
     $janjiA = !empty($a['tanggal_janji_bayar']) ? 0 : 1;
@@ -21,6 +24,7 @@ usort($notif_iuran_freeze, function ($a, $b) {
     return ((int)$a['no_kamar']) <=> ((int)$b['no_kamar']);
 });
 
+// Filter notifikasi pengingat H-2, H-1, Hari H, dan masa tenggang (+7 hari)
 $notif_iuran_warn = array_values(array_filter($daftar_notif_iuran, fn($n) => ($n['fase'] ?? '') !== 'freeze'));
 ?>
 <!DOCTYPE html>
@@ -38,7 +42,7 @@ $notif_iuran_warn = array_values(array_filter($daftar_notif_iuran, fn($n) => ($n
 
 <body class="dashboard-body">
 
-    <!-- FLOATING TOAST NOTIFIKASI -->
+    <!-- Notifikasi Toast Melayang (Sukses / Error) -->
     <div class="toast-floating-container">
         <?php if (!empty($pesan_sukses)): ?>
         <div class="toast-alert toast-success" id="toastAlertBox">
@@ -63,7 +67,7 @@ $notif_iuran_warn = array_values(array_filter($daftar_notif_iuran, fn($n) => ($n
         <?php endif; ?>
     </div>
 
-    <!-- LAYOUT MOBILE -->
+    <!-- TAMPILAN MOBILE -->
     <div class="mobile-container mobile-dashboard-view">
         <div>
             <?php require_once __DIR__ . '/../components/header.php'; ?>
@@ -77,6 +81,7 @@ $notif_iuran_warn = array_values(array_filter($daftar_notif_iuran, fn($n) => ($n
                 </div>
 
                 <?php if ($can_manage): ?>
+                <!-- Ringkasan Statistik Iuran (Pemilik / Ketua Kos) -->
                 <div class="kelola-stats-row">
                     <div class="kelola-stat-card">
                         <span class="kelola-stat-label">Total Penghuni</span>
@@ -96,7 +101,7 @@ $notif_iuran_warn = array_values(array_filter($daftar_notif_iuran, fn($n) => ($n
                     </div>
                 </div>
 
-                <!-- ACCORDION 1: AKUN FREEZE IURAN (MOBILE - MERAH/PINK) -->
+                <!-- Accordion Daftar Akun Freeze Iuran & Form ACC/Tolak Janji Bayar -->
                 <?php if (!empty($notif_iuran_freeze)): ?>
                 <div class="kamar-notif-accordion accordion-danger">
                     <button type="button" class="kamar-notif-accordion-header" onclick="toggleNotifIuran('listNotifIuranFrzMob', 'iconNotifIuranFrzMob')">
@@ -185,7 +190,7 @@ $notif_iuran_warn = array_values(array_filter($daftar_notif_iuran, fn($n) => ($n
                 </div>
                 <?php endif; ?>
 
-                <!-- ACCORDION 2: JATUH TEMPO / MASA TENGGANG IURAN (MOBILE - KUNING) -->
+                <!-- Accordion Pengingat Jatuh Tempo & Masa Tenggang -->
                 <?php if (!empty($notif_iuran_warn)): ?>
                 <div class="kamar-notif-accordion accordion-warning">
                     <button type="button" class="kamar-notif-accordion-header" onclick="toggleNotifIuran('listNotifIuranWarnMob', 'iconNotifIuranWarnMob')">
@@ -217,14 +222,14 @@ $notif_iuran_warn = array_values(array_filter($daftar_notif_iuran, fn($n) => ($n
                                 <?= htmlspecialchars($ni['pesan_ringkas']); ?> (<strong>Rp <?= number_format((float)$ni['total_tunggakan'], 0, ',', '.'); ?></strong>)
                             </p>
                             <div class="kamar-notif-mob-actions">
-<?php if (!empty($ni['wa_pengingat_url'])): ?>
-<a href="<?= htmlspecialchars($ni['wa_pengingat_url']); ?>"
-   target="_blank"
-   onclick="catatKlikWaIuran(<?= (int)$ni['penghuni_kamar_id']; ?>, this)"
-   class="kamar-notif-btn-wa">
-    <i class="fa-brands fa-whatsapp"></i> Ingatkan WA
-</a>
-<?php endif; ?>
+                                <?php if (!empty($ni['wa_pengingat_url'])): ?>
+                                <a href="<?= htmlspecialchars($ni['wa_pengingat_url']); ?>"
+                                   target="_blank"
+                                   onclick="catatKlikWaIuran(<?= (int)$ni['penghuni_kamar_id']; ?>, this)"
+                                   class="kamar-notif-btn-wa">
+                                    <i class="fa-brands fa-whatsapp"></i> Ingatkan WA
+                                </a>
+                                <?php endif; ?>
                                 <a href="<?= urlIuran($current_page, ['filter' => 'belum_bayar', 'date_range' => $date_range]); ?>"
                                    onclick="filterTabPenghuni(event, 'belum_bayar')" class="kamar-notif-btn-kelola">
                                     Lihat Daftar
@@ -236,6 +241,7 @@ $notif_iuran_warn = array_values(array_filter($daftar_notif_iuran, fn($n) => ($n
                 </div>
                 <?php endif; ?>
 
+                <!-- Tombol Aksi Utama (Pengurus) -->
                 <div class="kelola-action-row iuran-action-row-mobile">
                     <button type="button" onclick="bukaModalTambahPengeluaran()" class="btn-kelola-action">
                         <span class="icon-kelola-white"><i class="fa-solid fa-plus"></i></span>
@@ -253,6 +259,7 @@ $notif_iuran_warn = array_values(array_filter($daftar_notif_iuran, fn($n) => ($n
                     </button>
                 </div>
                 <?php else: ?>
+                <!-- Tampilan Read-Only Penghuni Biasa (Saldo & Cetak PDF) -->
                 <div class="kas-total-card iuran-saldo-card-mobile">
                     <span class="kas-total-label">Saldo Bersih</span>
                     <span class="kas-total-value">Rp. <?= number_format((float)$saldo_kas_iuran, 0, ',', '.'); ?></span>
@@ -267,7 +274,7 @@ $notif_iuran_warn = array_values(array_filter($daftar_notif_iuran, fn($n) => ($n
                 </h3>
                 <?php endif; ?>
 
-                <!-- Filter tanggal Mobile -->
+                <!-- Form Filter Rentang Tanggal Mutasi Kas -->
                 <form method="GET" action="" class="filter-range-form iuran-filter-form-mobile">
                     <input type="hidden" name="page" value="<?= htmlspecialchars($current_page); ?>">
                     <?php if ($filter_status !== 'semua'): ?>
@@ -285,7 +292,7 @@ $notif_iuran_warn = array_values(array_filter($daftar_notif_iuran, fn($n) => ($n
                     </div>
                 </form>
 
-                <!-- Riwayat Transaksi Mobile -->
+                <!-- Daftar Mutasi Pemasukan & Pengeluaran Kas -->
                 <div class="kelola-transaksi-list">
                     <?php if (empty($daftar_transaksi)): ?>
                     <div class="empty-state-card">
@@ -311,6 +318,7 @@ $notif_iuran_warn = array_values(array_filter($daftar_notif_iuran, fn($n) => ($n
                 </div>
 
                 <?php if ($can_manage): ?>
+                <!-- Tab Filter Status Penghuni (Semua, Belum Bayar, Verifikasi) -->
                 <div class="kelola-filter-row">
                     <?php foreach ($filter_tabs as $key => $tab): ?>
                     <a href="<?= urlIuran($current_page, ['filter' => $key, 'date_range' => $date_range]); ?>"
@@ -322,6 +330,7 @@ $notif_iuran_warn = array_values(array_filter($daftar_notif_iuran, fn($n) => ($n
                     <?php endforeach; ?>
                 </div>
 
+                <!-- Daftar Kartu Tagihan Penghuni -->
                 <div class="kelola-penghuni-list">
                     <?php if (empty($daftar_penghuni)): ?>
                     <div class="iuran-empty-penghuni-mobile">
@@ -372,7 +381,7 @@ $notif_iuran_warn = array_values(array_filter($daftar_notif_iuran, fn($n) => ($n
         <?php require_once __DIR__ . '/../components/footer.php'; ?>
     </div>
 
-    <!-- LAYOUT DESKTOP -->
+    <!-- TAMPILAN DESKTOP -->
     <div class="desktop-dashboard-wrapper">
         <?php require_once __DIR__ . '/../components/sidebar.php'; ?>
 
@@ -381,6 +390,7 @@ $notif_iuran_warn = array_values(array_filter($daftar_notif_iuran, fn($n) => ($n
             <p class="kelola-desktop-subtitle"><?= htmlspecialchars($subjudul_halaman); ?></p>
 
             <?php if ($can_manage): ?>
+            <!-- Ringkasan Statistik Iuran Desktop -->
             <div class="desktop-kelola-stats">
                 <div class="desktop-kelola-stat-card">
                     <span class="desktop-kelola-stat-label">Total Penghuni</span>
@@ -400,7 +410,7 @@ $notif_iuran_warn = array_values(array_filter($daftar_notif_iuran, fn($n) => ($n
                 </div>
             </div>
 
-            <!-- ACCORDION 1: AKUN FREEZE IURAN (DESKTOP - MERAH/PINK, PENGAJUAN JANJI BAYAR DI ATAS) -->
+            <!-- Accordion Daftar Akun Freeze Iuran Desktop -->
             <?php if (!empty($notif_iuran_freeze)): ?>
             <div class="kamar-notif-accordion kamar-notif-acc-desktop accordion-danger">
                 <button type="button" class="kamar-notif-accordion-header" onclick="toggleNotifIuran('listNotifIuranFrzDesk', 'iconNotifIuranFrzDesk')">
@@ -498,7 +508,7 @@ $notif_iuran_warn = array_values(array_filter($daftar_notif_iuran, fn($n) => ($n
             </div>
             <?php endif; ?>
 
-            <!-- ACCORDION 2: TAGIHAN IURAN MENDEKATI / MASA TENGGANG (DESKTOP - KUNING SEPERTI SEWA) -->
+            <!-- Accordion Pengingat Jatuh Tempo & Masa Tenggang Desktop -->
             <?php if (!empty($notif_iuran_warn)): ?>
             <div class="kamar-notif-accordion kamar-notif-acc-desktop accordion-warning">
                 <button type="button" class="kamar-notif-accordion-header" onclick="toggleNotifIuran('listNotifIuranWarnDesk', 'iconNotifIuranWarnDesk')">
@@ -527,14 +537,14 @@ $notif_iuran_warn = array_values(array_filter($daftar_notif_iuran, fn($n) => ($n
                             </span>
                         </div>
                         <div class="kamar-notif-desk-actions">
-<?php if (!empty($ni['wa_pengingat_url'])): ?>
-<a href="<?= htmlspecialchars($ni['wa_pengingat_url']); ?>"
-   target="_blank"
-   onclick="catatKlikWaIuran(<?= (int)$ni['penghuni_kamar_id']; ?>, this)"
-   class="kamar-notif-desk-wa">
-    <i class="fa-brands fa-whatsapp"></i> Ingatkan WA
-</a>
-<?php endif; ?>
+                            <?php if (!empty($ni['wa_pengingat_url'])): ?>
+                            <a href="<?= htmlspecialchars($ni['wa_pengingat_url']); ?>"
+                               target="_blank"
+                               onclick="catatKlikWaIuran(<?= (int)$ni['penghuni_kamar_id']; ?>, this)"
+                               class="kamar-notif-desk-wa">
+                                <i class="fa-brands fa-whatsapp"></i> Ingatkan WA
+                            </a>
+                            <?php endif; ?>
                         </div>
                     </div>
                     <?php endforeach; ?>
@@ -542,7 +552,7 @@ $notif_iuran_warn = array_values(array_filter($daftar_notif_iuran, fn($n) => ($n
             </div>
             <?php endif; ?>
 
-            <!-- Baris Aksi Desktop Pengurus (Pemilik / PJ) -->
+            <!-- Toolbar Aksi Pengurus Desktop (Pengeluaran, Set Nominal, Saldo, Cetak PDF, Filter Tanggal) -->
             <div class="iuran-desktop-action-bar">
                 <button type="button" onclick="bukaModalTambahPengeluaran()" class="iuran-btn-pill-action iuran-nowrap">
                     <i class="fa-solid fa-plus"></i> Tambah Pengeluaran
@@ -553,8 +563,6 @@ $notif_iuran_warn = array_values(array_filter($daftar_notif_iuran, fn($n) => ($n
                 <div class="iuran-box-pill-saldo iuran-nowrap">
                     <i class="fa-solid fa-wallet"></i> Rp. <?= number_format((float)$saldo_kas_iuran, 0, ',', '.'); ?>
                 </div>
-
-                <!-- Tombol Cetak PDF Desktop Pengurus -->
                 <button type="button" onclick="bukaModalCetakIuran()" class="btn-cetak-pdf">
                     <i class="fa-solid fa-file-pdf"></i> Cetak PDF
                 </button>
@@ -577,6 +585,7 @@ $notif_iuran_warn = array_values(array_filter($daftar_notif_iuran, fn($n) => ($n
                 </form>
             </div>
 
+            <!-- Daftar Mutasi Kas Desktop -->
             <div class="desktop-kelola-mutasi-list">
                 <?php if (empty($daftar_transaksi)): ?>
                 <div class="empty-state-card">
@@ -601,7 +610,7 @@ $notif_iuran_warn = array_values(array_filter($daftar_notif_iuran, fn($n) => ($n
                 <?php endif; ?>
             </div>
 
-            <!-- Tab Filter Penghuni Desktop -->
+            <!-- Tab Filter Status Penghuni Desktop -->
             <div class="iuran-desktop-filters">
                 <?php foreach ($filter_tabs as $key => $tab): ?>
                 <a href="<?= urlIuran($current_page, ['filter' => $key, 'date_range' => $date_range]); ?>"
@@ -613,6 +622,7 @@ $notif_iuran_warn = array_values(array_filter($daftar_notif_iuran, fn($n) => ($n
                 <?php endforeach; ?>
             </div>
 
+            <!-- Daftar Kartu Tagihan Penghuni Desktop -->
             <div class="desktop-penghuni-list">
                 <?php if (empty($daftar_penghuni)): ?>
                 <div class="iuran-empty-penghuni-desktop">
@@ -659,7 +669,7 @@ $notif_iuran_warn = array_values(array_filter($daftar_notif_iuran, fn($n) => ($n
             </div>
 
             <?php else: ?>
-            <!-- Tampilan Penghuni Biasa Desktop -->
+            <!-- Tampilan Read-Only Penghuni Biasa Desktop -->
             <div class="desktop-kelola-stat-card iuran-saldo-stat-desktop">
                 <span class="desktop-kelola-stat-label">Saldo Bersih</span>
                 <span class="desktop-kelola-stat-val">Rp. <?= number_format((float)$saldo_kas_iuran, 0, ',', '.'); ?></span>
@@ -718,7 +728,7 @@ $notif_iuran_warn = array_values(array_filter($daftar_notif_iuran, fn($n) => ($n
     </div>
 
     <?php if ($can_manage): ?>
-    <!-- MODAL 1: TAMBAH PENGELUARAN -->
+    <!-- Modal Tambah Pengeluaran Kas Bersama -->
     <div id="modalTambahPengeluaran" class="modal-overlay <?= $show_modal_pengeluaran ? 'active' : ''; ?>" onclick="tutupModalTambahPengeluaran()">
         <div class="modal-card" onclick="event.stopPropagation()">
             <h3 class="modal-title">Tambah Pengeluaran</h3>
@@ -745,7 +755,7 @@ $notif_iuran_warn = array_values(array_filter($daftar_notif_iuran, fn($n) => ($n
         </div>
     </div>
 
-    <!-- MODAL 2: SET NOMINAL, NAMA & PERIODE IURAN -->
+    <!-- Modal Pengaturan Nama, Nominal, & Periode Iuran -->
     <div id="modalSetIuran" class="modal-overlay <?= $show_modal_set_iuran ? 'active' : ''; ?>" onclick="tutupModalSetIuran()">
         <div class="modal-card" onclick="event.stopPropagation()">
             <h3 class="modal-title">Atur Nominal &amp; Periode Iuran</h3>
@@ -786,7 +796,7 @@ $notif_iuran_warn = array_values(array_filter($daftar_notif_iuran, fn($n) => ($n
     </div>
     <?php endif; ?>
 
-    <!-- MODAL 3: PILIH PERIODE CETAK BUKU KAS IURAN (SEMUA ROLE) -->
+    <!-- Modal Filter Cetak Laporan PDF Buku Kas Iuran -->
     <div id="modalFilterCetakIuran" class="modal-overlay" onclick="tutupModalCetakIuran()">
         <div class="modal-card modal-cetak-kas-card" onclick="event.stopPropagation()">
             <h3 class="modal-title"><i class="fa-solid fa-file-pdf icon-pdf-red"></i> Cetak Laporan Iuran</h3>
@@ -850,6 +860,7 @@ $notif_iuran_warn = array_values(array_filter($daftar_notif_iuran, fn($n) => ($n
 
     <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
     <script>
+    // Menutup toast notifikasi dengan animasi fade-out
     function closeToastIuran() {
         const toast = document.getElementById('toastAlertBox');
         if (toast) {
@@ -859,6 +870,7 @@ $notif_iuran_warn = array_values(array_filter($daftar_notif_iuran, fn($n) => ($n
         }
     }
 
+    // Buka/tutup panel accordion notifikasi freeze & jatuh tempo
     function toggleNotifIuran(bodyId, iconId) {
         const body = document.getElementById(bodyId);
         const icon = document.getElementById(iconId);
@@ -869,6 +881,7 @@ $notif_iuran_warn = array_values(array_filter($daftar_notif_iuran, fn($n) => ($n
         }
     }
 
+    // Ubah ikon gembok saat tombol Setujui & Unfreeze diklik
     function ubahIkonKunci(btn) {
         const form = btn.closest('form');
         if (form && !form.checkValidity()) return;
@@ -888,6 +901,7 @@ $notif_iuran_warn = array_values(array_filter($daftar_notif_iuran, fn($n) => ($n
         btn.style.pointerEvents = 'none';
     }
 
+    // Inisialisasi datepicker rentang tanggal filter riwayat kas
     document.querySelectorAll('.flatpickr-range-input').forEach(function(input) {
         flatpickr(input, {
             mode: "range",
@@ -902,6 +916,7 @@ $notif_iuran_warn = array_values(array_filter($daftar_notif_iuran, fn($n) => ($n
         });
     });
 
+    // Inisialisasi datepicker rentang periode iuran pada modal Set Nominal
     document.querySelectorAll('.flatpickr-range-input-modal').forEach(function(input) {
         flatpickr(input, {
             mode: "range",
@@ -912,6 +927,7 @@ $notif_iuran_warn = array_values(array_filter($daftar_notif_iuran, fn($n) => ($n
         });
     });
 
+    // Inisialisasi datepicker tanggal janji bayar pada form Unfreeze
     document.querySelectorAll('.flatpickr-single-freeze').forEach(function(input) {
         flatpickr(input, {
             dateFormat: "Y-m-d",
@@ -929,6 +945,7 @@ $notif_iuran_warn = array_values(array_filter($daftar_notif_iuran, fn($n) => ($n
         });
     });
 
+    // Auto-format pemisah ribuan (titik) pada input nominal rupiah
     document.querySelectorAll('.format-rupiah-input').forEach(function(input) {
         input.addEventListener('input', function() {
             let angka = this.value.replace(/[^0-9]/g, '');
@@ -936,7 +953,8 @@ $notif_iuran_warn = array_values(array_filter($daftar_notif_iuran, fn($n) => ($n
         });
     });
 
-function catatKlikWaIuran(pkId, el) {
+    // Request AJAX untuk mencatat pengirim pengingat WA (mencegah double chat antar pengurus)
+    function catatKlikWaIuran(pkId, el) {
         const currentPage = <?= json_encode($current_page); ?>;
         fetch('/?page=' + encodeURIComponent(currentPage) + '&action=catat_reminder&pk_id=' + encodeURIComponent(pkId), {
             keepalive: true
@@ -963,6 +981,7 @@ function catatKlikWaIuran(pkId, el) {
             .catch(function() {});
     }
 
+    // Filter kartu penghuni secara instan (client-side) berdasarkan tab status
     function filterTabPenghuni(e, kategori) {
         if (e) e.preventDefault();
 
@@ -1010,6 +1029,7 @@ function catatKlikWaIuran(pkId, el) {
         }
     });
 
+    // Kontrol buka/tutup modal (Tambah Pengeluaran, Set Nominal, Cetak PDF)
     function bersihkanParamModalUrl() {
         const url = new URL(window.location.href);
         if (url.searchParams.has('modal')) {
@@ -1058,6 +1078,7 @@ function catatKlikWaIuran(pkId, el) {
         }
     });
 
+    // Tampilkan/sembunyikan pilihan bulan & tahun sesuai cakupan periode cetak PDF
     function toggleFormCetakIuran(tipe) {
         const boxBulan = document.getElementById('boxIuranBulan');
         const boxTahun = document.getElementById('boxIuranTahun');
@@ -1082,6 +1103,7 @@ function catatKlikWaIuran(pkId, el) {
         }
     }
 
+    // State loading tombol submit agar tidak terjadi double-submit
     function setBtnLoadingIuran(form) {
         if (!form.checkValidity()) return;
 

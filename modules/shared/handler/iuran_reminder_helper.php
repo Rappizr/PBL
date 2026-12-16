@@ -1,7 +1,6 @@
 <?php
 /**
- * HELPER PENGINGAT JATUH TEMPO IURAN, MASA TENGGANG (+7 HARI), & AUTO-FREEZE IURAN
- * Mendukung auto-rollover periode saat ganti bulan, akumulasi tunggakan lintas periode, cicilan, cache session 120 detik, dan prioritas pengajuan janji bayar.
+ * Helper Pengingat Jatuh Tempo, Masa Tenggang (+7 Hari), & Auto-Freeze Iuran
  * Lokasi: modules/shared/handler/iuran_reminder_helper.php
  */
 
@@ -35,7 +34,6 @@ if (!function_exists('majukanPeriodeIuranOtomatisJikaGantiBulan')) {
         $todayYm   = date('Y-m');
         $periodeYm = date('Y-m', strtotime($ki['tanggal_mulai']));
 
-        // Jika bulan periode aktif masih sama atau di masa depan, tidak perlu dimajukan
         if ($periodeYm >= $todayYm) {
             return $ki;
         }
@@ -44,7 +42,6 @@ if (!function_exists('majukanPeriodeIuranOtomatisJikaGantiBulan')) {
         $dtSelesai = new DateTime($ki['tanggal_selesai']);
         $selisihHariPeriode = (int)$dtMulai->diff($dtSelesai)->days;
 
-        // Majukan bulan per bulan (+1 month) sampai masuk ke bulan kalender berjalan (Y-m)
         while ($dtMulai->format('Y-m') < $todayYm) {
             $dtMulai->modify('+1 month');
         }
@@ -52,6 +49,7 @@ if (!function_exists('majukanPeriodeIuranOtomatisJikaGantiBulan')) {
         $tglMulaiBaru   = $dtMulai->format('Y-m-d');
         $tglSelesaiBaru = (clone $dtMulai)->modify("+{$selisihHariPeriode} days")->format('Y-m-d');
 
+        // Query: Majukan tanggal mulai & selesai iuran ke bulan kalender berjalan saat pergantian bulan
         $stmtUpd = $pdo->prepare("
             UPDATE kategori_iuran
             SET tanggal_mulai = :tgl_m,
@@ -64,7 +62,7 @@ if (!function_exists('majukanPeriodeIuranOtomatisJikaGantiBulan')) {
             ':id'    => (int)$ki['id'],
         ]);
 
-        // Reset flag reminder untuk tagihan yang masih belum lunas agar reminder periode baru bisa terkirim
+        // Query: Reset penanda reminder WA pada tagihan belum lunas untuk periode bulan yang baru
         $pdo->exec("
             UPDATE tagihan
             SET reminder_sent_by = NULL, reminder_sent_at = NULL, reminder_fase = NULL
@@ -93,8 +91,7 @@ if (!function_exists('sinkronTagihanIuranPeriodeAktif')) {
         $tglSelesai = $ki['tanggal_selesai'];
         $periodeYm  = date('Y-m', strtotime($tglSelesai));
 
-        // 0. Jika admin sempat menggeser periode ke bulan depan lalu mengembalikannya ke bulan lebih awal,
-        //    hapus tagihan bulan setelah periode aktif yang belum lunas & belum memiliki riwayat pembayaran.
+        // Query: Hapus tagihan masa depan yang belum dibayar jika admin memundurkan periode aktif
         $stmtCleanFuture = $pdo->prepare("
             DELETE FROM tagihan t
             WHERE t.kategori_iuran_id = :ki_id
@@ -109,8 +106,7 @@ if (!function_exists('sinkronTagihanIuranPeriodeAktif')) {
             ':periode_ym' => $periodeYm,
         ]);
 
-        // 1. Jika di bulan & tahun yang sama (YYYY-MM) sudah pernah terbit tagihan,
-        //    perbarui tanggal awal & jatuh temponya (berguna saat admin mengedit tanggal periode berjalan)
+        // Query: Sinkronkan tanggal awal & jatuh tempo tagihan di bulan berjalan jika pengurus mengedit tanggal periode
         $stmtUpdPeriode = $pdo->prepare("
             UPDATE tagihan
             SET tanggal_awal_tagihan = :tgl_m,
@@ -125,7 +121,7 @@ if (!function_exists('sinkronTagihanIuranPeriodeAktif')) {
             ':periode_ym' => $periodeYm,
         ]);
 
-        // 2. Terbitkan tagihan baru untuk penghuni wajib bayar yang belum punya tagihan di bulan (YYYY-MM) ini
+        // Query: Terbitkan tagihan periode baru untuk penghuni yang sudah masuk minimal 7 hari sebelum periode dimulai
         $stmtSync = $pdo->prepare("
             INSERT INTO tagihan (penghuni_kamar_id, kategori_iuran_id, tanggal_awal_tagihan, tanggal_jatuh_tempo, status_tagihan)
             SELECT pk.id, :ki_id, :tgl_m, :tgl_s, 'belum_bayar'
@@ -182,6 +178,7 @@ if (!function_exists('evaluasiStatusIuranSemuaKamar')) {
         $today = new DateTimeImmutable('today');
 
         try {
+            // Query: Ambil pengaturan kategori iuran aktif beserta nominal dan jadwal periodenya
             $ki = $pdo->query("
                 SELECT id, nama_iuran, nominal, tanggal_mulai, tanggal_selesai 
                 FROM kategori_iuran 
@@ -194,13 +191,12 @@ if (!function_exists('evaluasiStatusIuranSemuaKamar')) {
                 return [];
             }
 
-            // Pastikan periode otomatis maju ke bulan berjalan jika sudah ganti bulan
             $ki = majukanPeriodeIuranOtomatisJikaGantiBulan($pdo, $ki);
-
             sinkronTagihanIuranPeriodeAktif($pdo, $ki);
 
             $nominalAktif = (float)$ki['nominal'];
 
+            // Query: Rekap seluruh kamar terisi yang memiliki sisa tunggakan iuran (> 0) beserta jatuh tempo tertuanya
             $sql = "
                 SELECT
                     k.id AS kamar_id,
@@ -253,6 +249,7 @@ if (!function_exists('evaluasiStatusIuranSemuaKamar')) {
             ]);
             $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
+            // Query: Siapkan statement untuk membekukan akun penghuni otomatis jika melewati batas tenggang (+7 hari)
             $stmtFreezeIuran = $pdo->prepare("
                 UPDATE penghuni 
                 SET status_akun = 'freeze', freeze_reason = 'iuran' 
@@ -399,6 +396,7 @@ if (!function_exists('buatLinkWaPermohonanUnfreezeIuran')) {
         $sapaan     = 'Kak Ketua Kos / Bapak Ibu Pemilik Kos';
 
         try {
+            // Query: Cari nomor WA Ketua Kos yang aktif untuk tujuan permohonan unfreeze
             $stmtPj = $pdo->prepare("
                 SELECT no_wa, nama 
                 FROM penghuni 
@@ -414,6 +412,7 @@ if (!function_exists('buatLinkWaPermohonanUnfreezeIuran')) {
                 $noWaTujuan = preg_replace('/\D/', '', (string)$pjRow['no_wa']);
                 $sapaan     = "Kak {$pjRow['nama']} (Ketua Kos)";
             } else {
+                // Query: Fallback ambil nomor WA Pemilik Kos jika Ketua Kos tidak tersedia
                 $stmtPem = $pdo->query("SELECT no_wa FROM pemilik ORDER BY id ASC LIMIT 1");
                 $noWaTujuan = preg_replace('/\D/', '', (string)$stmtPem->fetchColumn());
                 $sapaan     = 'Bapak/Ibu Pemilik Kos';

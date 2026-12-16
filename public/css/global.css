@@ -1,5 +1,29 @@
 @import url("https://fonts.googleapis.com/css2?family=Jockey+One&family=Inter:wght@400;500;600;700;800;900&display=swap");
 
+:root {
+  /* 1. Warna Background Halaman & Modal */
+  --bg-page: #f3ca81;
+  --bg-modal: #f0c375;
+
+  /* 2. Warna Utama Kartu, Sidebar & Tombol */
+  --brand-primary: #4ca5b0;
+  --brand-primary-hover: #4196a0;
+  --brand-stat: #38b2ac;
+
+  /* 3. Warna Bayangan 3D Kartu & Tombol */
+  --card-shadow: #c8924b;
+
+  /* 4. Warna Teks Judul & Subjudul */
+  --text-heading: #164f58;
+  --text-subheading: #2e626a;
+  --text-dark-teal: #1a4d55;
+
+  /* 5. Warna Tombol Sekunder & Status */
+  --btn-blue: #2b6cb0;
+  --btn-blue-hover: #2c5282;
+  --mint-accent: #8ce3b9;
+}
+
 /* ==========================================================================
 1. GLOBAL RESET & BASE
    ========================================================================== */
@@ -17,7 +41,7 @@ body {
 }
 
 body {
-  background-color: #f3ca81;
+  background-color: var(--bg-page);
   min-height: 100vh;
   display: flex;
   flex-direction: column;
@@ -32,7 +56,7 @@ body {
   body.dashboard-body,
   body.verifikasi-body,
   body.kamar-body {
-    background-color: #f3ca81 !important;
+    background-color: var(--bg-page) !important;
     display: flex !important;
     justify-content: center !important;
     align-items: flex-start !important;
@@ -55,7 +79,7 @@ body {
 }
 
 /* ==========================================================================
-   2. HEADER & BRANDING (FIXED FOR LONG NAMES)
+2. HEADER & BRANDING (FIXED FOR LONG NAMES)
    ========================================================================== */
 .brand-title-dashboard {
   font-family: "Jockey One", sans-serif;
@@ -67,11 +91,11 @@ body {
   white-space: nowrap !important;
   flex-shrink: 0 !important;
   text-shadow:
-    1px 1px 0 #4ca5b0,
-    2px 2px 0 #4ca5b0,
-    3px 3px 0 #4ca5b0,
-    4px 4px 0 #4ca5b0,
-    5px 5px 0 #4ca5b0;
+    1px 1px 0 var(--brand-primary),
+    2px 2px 0 var(--brand-primary),
+    3px 3px 0 var(--brand-primary),
+    4px 4px 0 var(--brand-primary),
+    5px 5px 0 var(--brand-primary);
 }
 
 .btn-logout-mobile {
@@ -127,7 +151,7 @@ a.kotak-kapsul-pemilik {
 }
 
 .lingkaran-user-abu i {
-  color: #f3ca81;
+  color: var(--bg-page);
   font-size: 16px;
   line-height: 1;
 }
@@ -144,7 +168,7 @@ a.kotak-kapsul-pemilik {
 }
 
 /* ==========================================================================
-   3. TOMBOL BERSAMA & BADGE
+3. TOMBOL BERSAMA & BADGE
    ========================================================================== */
 .btn-kembali-banner {
   display: inline-flex;
@@ -153,7 +177,7 @@ a.kotak-kapsul-pemilik {
   width: fit-content;
   gap: 6px;
   background-color: #ffffff;
-  color: #4ca5b0;
+  color: var(--brand-primary);
   font-size: 13px;
   font-weight: 700;
   padding: 6px 14px;
@@ -206,7 +230,7 @@ a.kotak-kapsul-pemilik {
 .badge-kamar-putih,
 .desktop-badge-kamar {
   background-color: #ffffff;
-  color: #4ca5b0;
+  color: var(--brand-primary);
   font-size: 10px;
   font-weight: 800;
   padding: 2px 9px;
@@ -214,7 +238,7 @@ a.kotak-kapsul-pemilik {
 }
 
 /* ==========================================================================
-   4. POP-UP MODAL UMUM & FORM
+4. POP-UP MODAL UMUM & FORM
    ========================================================================== */
 .modal-overlay {
   position: fixed;
@@ -241,7 +265,7 @@ a.kotak-kapsul-pemilik {
 .modal-card,
 .modal-box,
 .modal-bayar {
-  background-color: #f3ca81;
+  background-color: var(--bg-page);
   width: 100%;
   max-width: 330px;
   border-radius: 26px;
@@ -299,7 +323,7 @@ a.kotak-kapsul-pemilik {
 
 .modal-input:focus,
 .modal-select:focus {
-  box-shadow: 0 0 0 2px #4ca5b0;
+  box-shadow: 0 0 0 2px var(--brand-primary);
 }
 
 .upload-area {
@@ -311,7 +335,7 @@ a.kotak-kapsul-pemilik {
   width: 100%;
   height: 7.25rem;
   border-radius: 1rem;
-  border: 2px dashed #4ca5b0;
+  border: 2px dashed var(--brand-primary);
   background: #fff;
   box-shadow: 2px 2px 0 0 rgba(0, 0, 0, 0.25);
   cursor: pointer;
@@ -339,7 +363,7 @@ a.kotak-kapsul-pemilik {
 }
 
 .upload-text {
-  color: #4ca5b0;
+  color: var(--brand-primary);
   font-size: 0.725rem;
   font-weight: 600;
   margin: 0;
@@ -367,7 +391,7 @@ a.kotak-kapsul-pemilik {
   cursor: pointer;
   text-align: center;
   text-decoration: none;
-  box-shadow: 3px 4px 0px #c8924b;
+  box-shadow: 3px 4px 0px var(--card-shadow);
   transition: transform 0.1s ease;
   display: inline-flex;
   align-items: center;
@@ -383,7 +407,7 @@ a.kotak-kapsul-pemilik {
 .btn-modal-simpan,
 .btn-modal-submit,
 .btn-modal-kirim {
-  background-color: #4ca5b0;
+  background-color: var(--brand-primary);
   color: #ffffff;
 }
 
@@ -394,7 +418,7 @@ a.kotak-kapsul-pemilik {
 }
 
 /* ==========================================================================
-   5. FOOTER GLOBAL
+5. FOOTER GLOBAL
    ========================================================================== */
 .dashboard-footer {
   text-align: center;
@@ -434,7 +458,7 @@ a.kotak-kapsul-pemilik {
   body.dashboard-body,
   body.verifikasi-body,
   body.kamar-body {
-    background-color: #f3ca81 !important;
+    background-color: var(--bg-page) !important;
     display: block !important;
     padding: 0 !important;
     margin: 0 !important;
@@ -461,7 +485,7 @@ a.kotak-kapsul-pemilik {
 
 @media (min-width: 992px) {
   body.dashboard-body {
-    background-color: #f3ca81 !important;
+    background-color: var(--bg-page) !important;
     display: flex !important;
     justify-content: flex-start !important;
     align-items: stretch !important;
@@ -482,7 +506,7 @@ a.kotak-kapsul-pemilik {
     width: 100%;
     margin: 0 !important;
     padding: 0 !important;
-    background-color: #f3ca81;
+    background-color: var(--bg-page);
   }
 
   /* 1. SIDEBAR DIBUAT FIXED & TINGGI PAS 1 LAYAR (100vh) */
@@ -494,18 +518,17 @@ a.kotak-kapsul-pemilik {
     width: 280px;
     height: 100vh;
     max-height: 100vh;
-    background-color: #4ca5b0;
+    background-color: var(--brand-primary);
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    padding: 24px 20px 18px 20px; /* Padding dipadatkan agar muat 1 page */
+    padding: 24px 20px 18px 20px;
     margin: 0;
     box-sizing: border-box;
-    overflow: hidden; /* Mencegah scrollbar muncul di dalam sidebar */
+    overflow: hidden;
     z-index: 100;
   }
 
-  /* Wrapper bagian atas sidebar (Brand + Profil + Nav) */
   .desktop-sidebar > div:first-child {
     display: flex;
     flex-direction: column;
@@ -519,7 +542,7 @@ a.kotak-kapsul-pemilik {
     color: #ffffff;
     letter-spacing: 1.5px;
     text-transform: uppercase;
-    margin: 0 0 16px 0; /* Jarak bawah diperkecil */
+    margin: 0 0 16px 0;
     text-shadow:
       1px 1px 0 #3a8a94,
       2px 2px 0 #3a8a94,
@@ -530,7 +553,7 @@ a.kotak-kapsul-pemilik {
     display: flex;
     align-items: center;
     gap: 12px;
-    margin-bottom: 18px; /* Jarak ke menu diperkecil dari 36px */
+    margin-bottom: 18px;
     text-decoration: none;
     border-radius: 12px;
     padding: 6px 8px;
@@ -563,7 +586,7 @@ a.kotak-kapsul-pemilik {
   .sidebar-nav {
     display: flex;
     flex-direction: column;
-    gap: 6px; /* Jarak antar item menu dipadatkan dari 12px */
+    gap: 6px;
     flex: 1;
     justify-content: flex-start;
   }
@@ -572,7 +595,7 @@ a.kotak-kapsul-pemilik {
     display: flex;
     align-items: center;
     gap: 12px;
-    padding: 10px 14px; /* Tinggi item sedikit diperkecil agar semua muat */
+    padding: 10px 14px;
     border-radius: 12px;
     text-decoration: none;
     color: #ffffff;
@@ -602,7 +625,6 @@ a.kotak-kapsul-pemilik {
     background-color: rgba(255, 255, 255, 0.12);
   }
 
-  /* Grup Tombol Keluar & Footer di Bawah */
   .sidebar-bottom-group {
     margin-top: auto;
     padding-top: 12px;
@@ -638,10 +660,9 @@ a.kotak-kapsul-pemilik {
     width: 100%;
   }
 
-  /* 2. KONTEN UTAMA DIGESER KE KANAN SELEBAR SIDEBAR (280px) */
   .desktop-content {
     flex: 1;
-    margin-left: 280px; /* Wajib agar konten tidak tertutup sidebar fixed */
+    margin-left: 280px;
     width: calc(100% - 280px);
     min-height: 100vh;
     padding: 42px 48px;
@@ -651,14 +672,14 @@ a.kotak-kapsul-pemilik {
   .desktop-header-title {
     font-size: 34px;
     font-weight: 900;
-    color: #164f58;
+    color: var(--text-heading);
     margin: 0 0 4px 0;
   }
 
   .desktop-header-subtitle {
     font-size: 15px;
     font-weight: 600;
-    color: #2e626a;
+    color: var(--text-subheading);
     margin: 0 0 28px 0;
   }
 }
@@ -707,5 +728,5 @@ a.kotak-kapsul-pemilik {
 
 .empty-state-card .empty-icon {
   font-size: 20px;
-  color: #4ca5b0;
+  color: var(--brand-primary);
 }

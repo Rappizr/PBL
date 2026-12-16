@@ -1,7 +1,6 @@
 <?php
 /**
- * HANDLER LOGIK & DATABASE KELOLA / MONITORING IURAN
- * Mendukung akumulasi tunggakan lintas periode (+) & pembayaran cicilan.
+ * Handler Logika & Database Kelola / Monitoring Iuran
  * Lokasi: modules/shared/handler/iuran_handler.php
  */
 
@@ -12,9 +11,6 @@ require_once __DIR__ . '/../../../config/init.php';
 require_once __DIR__ . '/sewa_reminder_helper.php';
 require_once __DIR__ . '/iuran_reminder_helper.php';
 
-// ==========================================================================
-// FUNGSI BANTU
-// ==========================================================================
 if (!function_exists('formatRupiah')) {
     function formatRupiah(float $angka): string
     {
@@ -113,9 +109,7 @@ if (!function_exists('buatLinkWaIuran')) {
     }
 }
 
-// ==========================================================================
-// 1. Role dan Hak Akses
-// ==========================================================================
+// Cek role login & hak akses pengelolaan (Pemilik atau Ketua Kos / PJ)
 $role_user     = $_SESSION['user']['role'] ?? 'penghuni';
 $user_login_id = (int)($_SESSION['user']['id'] ?? 0);
 $is_pemilik    = ($role_user === 'pemilik');
@@ -142,9 +136,6 @@ if ($is_pemilik) {
     $subjudul_halaman = 'Pantau saldo dan riwayat pengeluaran uang iuran bersama';
 }
 
-// ==========================================================================
-// 2. AMBIL NAMA, NOMINAL & PERIODE IURAN DARI TABEL kategori_iuran
-// ==========================================================================
 $nama_iuran_saat_ini    = 'Iuran Kebersihan & Keamanan';
 $nominal_iuran_saat_ini = 50000;
 $tgl_mulai_iuran        = date('Y-m-01');
@@ -152,11 +143,11 @@ $tgl_selesai_iuran      = date('Y-m-t');
 $id_kategori_iuran      = null;
 
 try {
+    // Query: Ambil pengaturan nama, nominal, & rentang periode iuran yang sedang aktif
     $stmtGetSetting = $pdo->query("SELECT id, nama_iuran, nominal, tanggal_mulai, tanggal_selesai FROM kategori_iuran ORDER BY id ASC LIMIT 1");
     $rowIuran = $stmtGetSetting->fetch(PDO::FETCH_ASSOC);
 
     if ($rowIuran) {
-        // Otomatis majukan periode ke bulan berjalan jika pemilik/ketua kos tidak set ulang
         $rowIuran = majukanPeriodeIuranOtomatisJikaGantiBulan($pdo, $rowIuran);
 
         $id_kategori_iuran      = (int)$rowIuran['id'];
@@ -165,6 +156,7 @@ try {
         if (!empty($rowIuran['tanggal_mulai'])) $tgl_mulai_iuran = $rowIuran['tanggal_mulai'];
         if (!empty($rowIuran['tanggal_selesai'])) $tgl_selesai_iuran = $rowIuran['tanggal_selesai'];
     } else {
+        // Query: Buat pengaturan kategori iuran default jika tabel kategori_iuran masih kosong
         $stmtInit = $pdo->prepare("
             INSERT INTO kategori_iuran (nama_iuran, nominal, tanggal_mulai, tanggal_selesai) 
             VALUES ('Iuran Kebersihan & Keamanan', 50000, :tgl_m, :tgl_s)
@@ -173,7 +165,6 @@ try {
         $id_kategori_iuran = (int) $pdo->lastInsertId();
     }
 
-    // Pastikan seluruh penghuni yang memenuhi syarat sudah memiliki tagihan untuk periode berjalan
     sinkronTagihanIuranPeriodeAktif($pdo, [
         'id'              => $id_kategori_iuran,
         'tanggal_mulai'   => $tgl_mulai_iuran,
@@ -183,7 +174,7 @@ try {
     catatError('ambil nominal iuran', $e);
 }
 
-// Hitung Fase Reminder & Batas +7 Hari
+// Hitung fase pengingat jatuh tempo & batas freeze (+7 hari setelah tanggal selesai)
 $tgl_batas_freeze_iuran = date('Y-m-d', strtotime($tgl_selesai_iuran . ' +7 days'));
 $hari_ini_dt            = new DateTime(date('Y-m-d'));
 $jatuh_tempo_dt         = new DateTime(date('Y-m-d', strtotime($tgl_selesai_iuran)));
@@ -203,7 +194,6 @@ if ($selisih_hari === 2) {
     $fase_reminder_sekarang = 'NORMAL';
 }
 
-// Evaluasi status seluruh kamar khusus Iuran (bypass cache otomatis jika ada ?nocache=1)
 $bypassCacheIuran        = isset($_GET['nocache']);
 $daftar_notif_iuran      = $can_manage ? evaluasiStatusIuranSemuaKamar($pdo, $bypassCacheIuran) : [];
 $jumlah_freeze_iuran     = 0;
@@ -217,9 +207,7 @@ foreach ($daftar_notif_iuran as $ni) {
     }
 }
 
-// ==========================================================================
-// 2B. ENDPOINT AJAX ANTI-DOUBLE CHAT (CATAT PENGIRIM REMINDER WA)
-// ==========================================================================
+// Endpoint AJAX: Mencatat siapa pengirim pengingat WA agar Pemilik & Ketua Kos tidak double chat
 if (isset($_GET['action']) && $_GET['action'] === 'catat_reminder') {
     header('Content-Type: application/json');
     if (!$can_manage) {
@@ -234,6 +222,7 @@ if (isset($_GET['action']) && $_GET['action'] === 'catat_reminder') {
     }
 
     try {
+        // Query: Simpan nama pengirim, waktu, dan fase reminder pada tagihan iuran penghuni yang belum lunas
         $stmtUpd = $pdo->prepare("
             UPDATE tagihan 
             SET reminder_sent_by = :by,
@@ -264,9 +253,6 @@ if (isset($_GET['action']) && $_GET['action'] === 'catat_reminder') {
     exit;
 }
 
-// ==========================================================================
-// 3. HANDLER POST: PENGELUARAN, NOMINAL IURAN, & UNFREEZE IURAN
-// ==========================================================================
 $error_modal  = '';
 $pesan_sukses = $_SESSION['pesan_sukses_iuran'] ?? '';
 unset($_SESSION['pesan_sukses_iuran']);
@@ -274,7 +260,7 @@ unset($_SESSION['pesan_sukses_iuran']);
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $user_id = $_SESSION['user']['id'] ?? null;
 
-    // 3A. SETUJUI & UNFREEZE AKUN KHUSUS TUNGGAKAN IURAN (PEMILIK / KETUA KOS)
+    // Aksi POST 1: Setujui janji bayar & buka status freeze akun khusus tunggakan iuran
     if (isset($_POST['setujui_unfreeze_iuran'])) {
         $targetPid     = (int)($_POST['penghuni_id'] ?? 0);
         $nomorKamar    = trim($_POST['nomor_kamar'] ?? '');
@@ -289,6 +275,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $error_modal = 'Tanggal janji bayar wajib diisi.';
         } else {
             try {
+                // Query: Pastikan alasan freeze akun memang karena 'iuran' (bukan tunggakan sewa)
                 $stmtCekReason = $pdo->prepare("SELECT LOWER(TRIM(COALESCE(freeze_reason, ''))) FROM penghuni WHERE id = :pid");
                 $stmtCekReason->execute([':pid' => $targetPid]);
                 $reason = (string)$stmtCekReason->fetchColumn();
@@ -302,6 +289,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         ? $catatanInput
                         : "Disetujui {$pengirim_tag} s/d " . date('d/m/Y', strtotime($tanggalJanji));
 
+                    // Query: Simpan batas tanggal janji bayar & catatan persetujuan pada tagihan iuran yang menunggak
                     $stmtUpdTagihan = $pdo->prepare("
                         UPDATE tagihan
                         SET tanggal_janji_bayar = :tgl_janji,
@@ -318,6 +306,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         ':pid'       => $targetPid
                     ]);
 
+                    // Query: Aktifkan kembali status akun penghuni dan hapus keterangan freeze_reason
                     $stmtUnfreeze = $pdo->prepare("
                         UPDATE penghuni
                         SET status_akun = 'aktif',
@@ -340,7 +329,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 
-    // 3B. TOLAK PENGAJUAN JANJI BAYAR IURAN (AKUN TETAP FREEZE)
+    // Aksi POST 2: Tolak pengajuan janji bayar iuran (akun tetap dibekukan)
     if (isset($_POST['tolak_unfreeze_iuran'])) {
         $targetPid    = (int)($_POST['penghuni_id'] ?? 0);
         $nomorKamar   = trim($_POST['nomor_kamar'] ?? '');
@@ -354,6 +343,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             try {
                 $catatanTolak = '[Ditolak] ' . ($alasanTolak !== '' ? $alasanTolak : "Pengajuan tanggal ditolak oleh {$pengirim_tag}. Silakan ajukan tanggal lebih awal.");
 
+                // Query: Kosongkan tanggal janji bayar & simpan alasan penolakan pada tagihan iuran
                 $stmtTolak = $pdo->prepare("
                     UPDATE tagihan
                     SET tanggal_janji_bayar = NULL,
@@ -380,7 +370,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 
-    // 3C. SIMPAN PENGELUARAN
+    // Aksi POST 3: Catat transaksi pengeluaran baru ke buku kas iuran
     if (isset($_POST['simpan_pengeluaran'])) {
         $keterangan = trim($_POST['keterangan'] ?? '');
         $nominal    = str_replace('.', '', $_POST['nominal'] ?? '');
@@ -393,6 +383,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $error_modal = 'Nominal harus berupa angka lebih dari 0.';
         } else {
             try {
+                // Query: Simpan transaksi pengeluaran kas bersama dan catat ID pengurus yang menginput
                 $stmtInsert = $pdo->prepare("
                     INSERT INTO buku_kas (
                         keterangan, tipe_transaksi, nominal, tanggal_transaksi, " . ($is_pemilik ? "pemilik_id" : "penghuni_id") . "
@@ -411,7 +402,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($error_modal !== '') $show_modal_pengeluaran = true;
     }
 
-    // 3D. SET NOMINAL & PERIODE IURAN (TERBITKAN TAGIHAN PERIODE BARU TANPA MENIMPA TUNGGAKAN LAMA)
+    // Aksi POST 4: Simpan perubahan nama, nominal, & rentang periode iuran
     if (isset($_POST['simpan_nominal_iuran'])) {
         $nama_iuran_baru = trim($_POST['nama_iuran'] ?? 'Iuran Kebersihan & Keamanan');
         $nominal_baru    = str_replace('.', '', $_POST['nominal_iuran'] ?? '');
@@ -445,6 +436,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $pdo->beginTransaction();
 
                 if ($id_kategori_iuran) {
+                    // Query: Perbarui pengaturan nama, nominal, & tanggal periode di tabel kategori_iuran
                     $stmtSet = $pdo->prepare("
                         UPDATE kategori_iuran 
                         SET nama_iuran = :nama, nominal = :val, tanggal_mulai = :tgl_m, tanggal_selesai = :tgl_s 
@@ -458,6 +450,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         ':id'    => $id_kategori_iuran
                     ]);
                 } else {
+                    // Query: Buat pengaturan kategori iuran baru jika belum ada
                     $stmtSet = $pdo->prepare("
                         INSERT INTO kategori_iuran (nama_iuran, nominal, tanggal_mulai, tanggal_selesai) 
                         VALUES (:nama, :val, :tgl_m, :tgl_s)
@@ -471,13 +464,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $id_kategori_iuran = (int)$pdo->lastInsertId();
                 }
 
-                // Terbitkan baris tagihan baru untuk periode ini (tunggakan bulan lalu tetap diakumulasi)
                 sinkronTagihanIuranPeriodeAktif($pdo, [
                     'id'              => $id_kategori_iuran,
                     'tanggal_mulai'   => $tgl_m_baru,
                     'tanggal_selesai' => $tgl_s_baru,
                 ]);
 
+                // Query: Reset status pengingat WA agar penghuni dapat diingatkan pada periode baru
                 $pdo->exec("UPDATE tagihan SET reminder_sent_by = NULL, reminder_sent_at = NULL, reminder_fase = NULL WHERE kategori_iuran_id IS NOT NULL AND LOWER(TRIM(status_tagihan)) != 'lunas'");
 
                 $pdo->commit();
@@ -495,9 +488,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-// ==========================================================================
-// 4. FILTER TANGGAL & SALDO / RIWAYAT MUTASI BUKU KAS IURAN
-// ==========================================================================
 $date_range  = trim($_GET['date_range'] ?? '');
 $tgl_mulai   = '';
 $tgl_selesai = '';
@@ -512,6 +502,7 @@ $is_filtered = ($date_range !== '');
 
 $saldo_kas_iuran = 0;
 try {
+    // Query: Hitung saldo bersih kas iuran (Total Pemasukan Iuran dikurangi Total Pengeluaran Kas)
     $stmtSaldo = $pdo->query("
         SELECT
             COALESCE(SUM(CASE WHEN LOWER(bk.tipe_transaksi) = 'pemasukan' THEN bk.nominal ELSE 0 END), 0) -
@@ -529,6 +520,7 @@ try {
 
 $daftar_transaksi = [];
 try {
+    // Query: Ambil daftar riwayat pemasukan & pengeluaran buku kas iuran (dengan filter tanggal opsional)
     $sqlKas = "
         SELECT 
             bk.id, 
@@ -567,9 +559,6 @@ try {
     catatError('riwayat transaksi', $e);
 }
 
-// ==========================================================================
-// 5. DAFTAR PENGHUNI + AKUMULASI SISA TUNGGAKAN IURAN (+) & STATISTIK
-// ==========================================================================
 $filter_status = strtolower(trim($_GET['filter'] ?? 'semua'));
 if (!in_array($filter_status, ['semua', 'belum_bayar', 'verifikasi'], true)) {
     $filter_status = 'semua';
@@ -585,7 +574,7 @@ $daftar_freeze_iuran = [];
 
 if ($can_manage) {
     try {
-        // Akumulasi seluruh sisa tagihan iuran per penghuni aktif (termasuk penghuni baru yg belum kena wajib periode ini)
+        // Query: Ambil semua penghuni aktif/freeze & akumulasi sisa tagihan iuran (nominal tagihan - cicilan diterima)
         $sqlPenghuni = "
             SELECT 
                 pk.id AS penghuni_kamar_id,
